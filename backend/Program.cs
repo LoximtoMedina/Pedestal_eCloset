@@ -18,6 +18,7 @@ using Pedestal.Api.Features.Promotions;
 // using Pedestal.Api.Features.Purchases;
 // using Pedestal.Api.Features.User;
 using Pedestal.Api.Infrastructure.Storage;
+using Pedestal.Api.Rules;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -63,6 +64,9 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddScoped<AuditService>();
+
+// --- Reglas compartidas entre features (cupones para Promotions, Shop y Pos) ---
+builder.Services.AddScoped<CouponValidator>();
 
 // --- Servicios por feature (Scoped por petición HTTP) ---
 builder.Services.AddScoped<ShopService>();

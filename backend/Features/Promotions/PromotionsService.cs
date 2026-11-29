@@ -1,65 +1,83 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Data.Entities;
 using Pedestal.Api.Features.Promotions.Dtos;
+using Pedestal.Api.Rules;
 
 namespace Pedestal.Api.Features.Promotions;
 
-// Resultado uniforme de la capa de servicio: el controlador lo traduce a 2xx o a ProblemDetails.
-public sealed record PromotionServiceResult<T>(
-    bool IsSuccess,
-    T? Data = default,
-    int StatusCode = 200,
-    string? ErrorTitle = null,
-    string? ErrorDetail = null)
-{
-    public static PromotionServiceResult<T> Ok(T data, int statusCode = 200) =>
-        new(true, data, statusCode);
-
-    public static PromotionServiceResult<T> Fail(int statusCode, string title, string detail) =>
-        new(false, default, statusCode, title, detail);
-}
-
+/// <summary>
+/// Lógica del módulo de promociones: descuentos por prenda o tipo de prenda y
+/// cupones de porcentaje o monto. El controlador solo traduce HTTP y la
+/// validación de cupones se comparte con Shop y Pos mediante CouponValidator.
+/// </summary>
 public sealed class PromotionsService
 {
     private readonly PedestalDbContext _db;
+    private readonly AuditService _audit;
+    private readonly CouponValidator _couponValidator;
 
-    public PromotionsService(PedestalDbContext db)
+    public PromotionsService(PedestalDbContext db, AuditService audit, CouponValidator couponValidator)
     {
         _db = db;
+        _audit = audit;
+        _couponValidator = couponValidator;
     }
 
-    // ------------------------- Descuentos -------------------------
+    // ------------------------------------------------------------------
+    // Descuentos
+    // ------------------------------------------------------------------
 
-    // Lista los descuentos con búsqueda opcional por nombre.
-    // Por regla del proyecto solo se devuelven los activos; el panel pide los inactivos con includeInactive.
-    public async Task<PromotionServiceResult<List<DiscountDto>>> GetDiscountsAsync(string? search, bool includeInactive, CancellationToken ct)
+    /// <summary>
+    /// Listado paginado de descuentos. Por regla solo salen los activos; el panel
+    /// pide también los inactivos con includeInactive para poder reactivarlos.
+    /// </summary>
+    public async Task<ServiceResult<PagedResult<DiscountDto>>> GetDiscountsAsync(
+        PagedQuery query, bool includeInactive, CancellationToken ct)
     {
-        var query = _db.Discounts
-            .AsNoTracking()
-            .Include(d => d.DiscountTargets)
-            .AsQueryable();
+        var discounts = _db.Discounts.AsNoTracking().AsQueryable();
 
         // Filtro de borrado lógico: los descuentos desactivados no aparecen salvo que se pidan.
         if (!includeInactive)
-            query = query.Where(d => d.Active);
+            discounts = discounts.Where(d => d.Active);
 
         // Filtro por nombre solo cuando llega un término de búsqueda.
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            query = query.Where(d => d.Name.Contains(term));
-        }
+        var search = query.NormalizedSearch;
+        if (search is not null)
+            discounts = discounts.Where(d => d.Name.Contains(search));
 
-        var entities = await query
+        var total = await discounts.CountAsync(ct);
+
+        // La página se materializa sin los objetivos y luego se cargan solo los de esa página.
+        var pageEntities = await discounts
             .OrderByDescending(d => d.Id)
+            .Skip(query.Skip)
+            .Take(query.PageSize)
             .ToListAsync(ct);
 
-        return PromotionServiceResult<List<DiscountDto>>.Ok(entities.Select(d => MapDiscount(d, d.DiscountTargets)).ToList());
+        var pageIds = pageEntities.Select(d => d.Id).ToList();
+        var targets = await _db.DiscountTargets
+            .AsNoTracking()
+            .Where(t => pageIds.Contains(t.DiscountId))
+            .OrderBy(t => t.Id)
+            .ToListAsync(ct);
+
+        var targetsByDiscount = targets
+            .GroupBy(t => t.DiscountId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<DiscountTarget>)g.ToList());
+
+        var items = pageEntities
+            .Select(d => MapDiscount(d, targetsByDiscount.GetValueOrDefault(d.Id, [])))
+            .ToList();
+
+        return ServiceResult<PagedResult<DiscountDto>>.Ok(
+            new PagedResult<DiscountDto>(items, total, query.Page, query.PageSize));
     }
 
-    // Devuelve un descuento por id, esté activo o no (así se puede editar o reactivar).
-    public async Task<PromotionServiceResult<DiscountDto>> GetDiscountByIdAsync(int id, CancellationToken ct)
+    /// <summary>Devuelve un descuento por id, esté activo o no (así se puede editar o reactivar).</summary>
+    public async Task<ServiceResult<DiscountDto>> GetDiscountByIdAsync(int id, CancellationToken ct)
     {
         var entity = await _db.Discounts
             .AsNoTracking()
@@ -67,17 +85,18 @@ public sealed class PromotionsService
             .FirstOrDefaultAsync(d => d.Id == id, ct);
 
         if (entity is null)
-            return PromotionServiceResult<DiscountDto>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
+            return ServiceResult<DiscountDto>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets));
+        return ServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets));
     }
 
-    // Crea un descuento y sus objetivos en una sola escritura atómica.
-    public async Task<PromotionServiceResult<DiscountDto>> CreateDiscountAsync(DiscountUpsertDto dto, CancellationToken ct)
+    /// <summary>Crea un descuento y sus objetivos en una sola transacción y deja auditoría.</summary>
+    public async Task<ServiceResult<DiscountDto>> CreateDiscountAsync(
+        DiscountUpsertDto dto, ClaimsPrincipal user, CancellationToken ct)
     {
         var validationError = await ValidateDiscountAsync(dto, ct);
         if (validationError is not null)
-            return PromotionServiceResult<DiscountDto>.Fail(400, "Datos inválidos", validationError);
+            return ServiceResult<DiscountDto>.Fail(400, "Datos inválidos", validationError);
 
         var entity = new Discount
         {
@@ -99,31 +118,58 @@ public sealed class PromotionsService
             });
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
         _db.Discounts.Add(entity);
         await _db.SaveChangesAsync(ct);
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets), StatusCodes.Status201Created);
+        // La auditoría necesita el Id que acaba de asignar la base de datos.
+        _audit.Log(
+            "Discounts",
+            "INSERT",
+            entity.Id.ToString(),
+            user.GetAccountId(),
+            new { entity.Name, entity.StartDate, entity.FinishDate, entity.Percentage, entity.Active, Targets = dto.Targets });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets), StatusCodes.Status201Created);
     }
 
-    // Actualiza el descuento y reemplaza por completo su lista de objetivos.
-    public async Task<PromotionServiceResult<DiscountDto>> UpdateDiscountAsync(int id, DiscountUpsertDto dto, CancellationToken ct)
+    /// <summary>Actualiza el descuento y reemplaza por completo su lista de objetivos.</summary>
+    public async Task<ServiceResult<DiscountDto>> UpdateDiscountAsync(
+        int id, DiscountUpsertDto dto, ClaimsPrincipal user, CancellationToken ct)
     {
         var validationError = await ValidateDiscountAsync(dto, ct);
         if (validationError is not null)
-            return PromotionServiceResult<DiscountDto>.Fail(400, "Datos inválidos", validationError);
+            return ServiceResult<DiscountDto>.Fail(400, "Datos inválidos", validationError);
 
         var entity = await _db.Discounts
             .Include(d => d.DiscountTargets)
             .FirstOrDefaultAsync(d => d.Id == id, ct);
 
         if (entity is null)
-            return PromotionServiceResult<DiscountDto>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
+            return ServiceResult<DiscountDto>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
+
+        // Estado previo para la auditoría; se toma antes de modificar la entidad.
+        var previous = new
+        {
+            entity.Name,
+            entity.StartDate,
+            entity.FinishDate,
+            entity.Percentage,
+            entity.Active,
+            Targets = entity.DiscountTargets.Select(t => new { t.ClotheId, t.ClotheTypeId }).ToList()
+        };
 
         entity.Name = dto.Name.Trim();
         entity.StartDate = ToUtcStart(dto.StartDate!.Value);
         entity.FinishDate = ToUtcEnd(dto.EndDate!.Value);
         entity.Percentage = dto.Percentage;
         entity.Active = dto.Active;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
         // La FK de DiscountTarget es obligatoria y el modelo no usa borrado en cascada,
         // así que los objetivos anteriores se marcan para eliminar explícitamente.
@@ -140,7 +186,16 @@ public sealed class PromotionsService
             });
         }
 
+        _audit.Log(
+            "Discounts",
+            "UPDATE",
+            entity.Id.ToString(),
+            user.GetAccountId(),
+            new { entity.Name, entity.StartDate, entity.FinishDate, entity.Percentage, entity.Active, Targets = dto.Targets },
+            previous);
+
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         // Se relee el estado persistido para devolver exactamente lo que quedó guardado.
         var targets = await _db.DiscountTargets
@@ -148,29 +203,35 @@ public sealed class PromotionsService
             .Where(t => t.DiscountId == entity.Id)
             .ToListAsync(ct);
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, targets));
+        return ServiceResult<DiscountDto>.Ok(MapDiscount(entity, targets));
     }
 
-    // Borrado lógico: el descuento sigue existiendo para el histórico de facturas que lo aplicaron.
-    public async Task<PromotionServiceResult<bool>> DeleteDiscountAsync(int id, CancellationToken ct)
+    /// <summary>Borrado lógico: el descuento permanece para el histórico de las facturas que lo aplicaron.</summary>
+    public async Task<ServiceResult<bool>> DeleteDiscountAsync(int id, ClaimsPrincipal user, CancellationToken ct)
     {
         var entity = await _db.Discounts.FirstOrDefaultAsync(d => d.Id == id, ct);
 
         if (entity is null)
-            return PromotionServiceResult<bool>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
+            return ServiceResult<bool>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
 
-        // Si ya estaba inactivo la operación es idempotente y no escribe de nuevo.
-        if (entity.Active)
-        {
-            entity.Active = false;
-            await _db.SaveChangesAsync(ct);
-        }
+        // Si ya estaba inactivo la operación es idempotente y no escribe ni audita de nuevo.
+        if (!entity.Active)
+            return ServiceResult<bool>.Ok(true, StatusCodes.Status204NoContent);
 
-        return PromotionServiceResult<bool>.Ok(true);
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        entity.Active = false;
+        _audit.Log("Discounts", "DELETE", entity.Id.ToString(), user.GetAccountId(),
+            new { entity.Name, entity.Active });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<bool>.Ok(true, StatusCodes.Status204NoContent);
     }
 
-    // Impacto de cada descuento según vw_DiscountImpact (líneas afectadas y monto descontado).
-    public async Task<PromotionServiceResult<List<DiscountImpactDto>>> GetDiscountImpactAsync(CancellationToken ct)
+    /// <summary>Impacto de cada descuento según vw_DiscountImpact (líneas afectadas y monto descontado).</summary>
+    public async Task<ServiceResult<List<DiscountImpactDto>>> GetDiscountImpactAsync(CancellationToken ct)
     {
         var rows = await _db.VwDiscountImpacts
             .AsNoTracking()
@@ -189,59 +250,71 @@ public sealed class PromotionsService
             TotalDiscounted = v.TotalDiscounted
         }).ToList();
 
-        return PromotionServiceResult<List<DiscountImpactDto>>.Ok(items);
+        return ServiceResult<List<DiscountImpactDto>>.Ok(items);
     }
 
-    // ------------------------- Cupones -------------------------
+    // ------------------------------------------------------------------
+    // Cupones
+    // ------------------------------------------------------------------
 
-    // Lista los cupones con búsqueda opcional por código o nombre.
-    // Por regla del proyecto solo se devuelven los activos; el panel pide los inactivos con includeInactive.
-    public async Task<PromotionServiceResult<List<CouponDto>>> GetCouponsAsync(string? search, bool includeInactive, CancellationToken ct)
+    /// <summary>
+    /// Listado paginado de cupones con sus usos acumulados de vw_CouponUsage.
+    /// Por regla solo salen los activos; el panel pide los inactivos con includeInactive.
+    /// </summary>
+    public async Task<ServiceResult<PagedResult<CouponDto>>> GetCouponsAsync(
+        PagedQuery query, bool includeInactive, CancellationToken ct)
     {
-        var query = _db.Coupons.AsNoTracking();
+        var coupons = _db.Coupons.AsNoTracking().AsQueryable();
 
         // Filtro de borrado lógico: los cupones desactivados no aparecen salvo que se pidan.
         if (!includeInactive)
-            query = query.Where(c => c.Active);
+            coupons = coupons.Where(c => c.Active);
 
         // Filtro por código o nombre cuando llega un término de búsqueda.
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            query = query.Where(c => c.Code.Contains(term) || c.Name.Contains(term));
-        }
+        var search = query.NormalizedSearch;
+        if (search is not null)
+            coupons = coupons.Where(c => c.Code.Contains(search) || c.Name.Contains(search));
 
-        var coupons = await query
+        var total = await coupons.CountAsync(ct);
+
+        var pageEntities = await coupons
             .OrderByDescending(c => c.Id)
+            .Skip(query.Skip)
+            .Take(query.PageSize)
             .ToListAsync(ct);
 
         // Los usos acumulados se leen de vw_CouponUsage, que ignora las facturas anuladas.
-        var usage = await GetCouponUsageMapAsync(coupons.Select(c => c.Id).ToList(), ct);
+        var usage = await GetCouponUsageMapAsync(pageEntities.Select(c => c.Id).ToList(), ct);
 
-        var items = coupons.Select(c => MapCoupon(c, usage.GetValueOrDefault(c.Id))).ToList();
-        return PromotionServiceResult<List<CouponDto>>.Ok(items);
+        var items = pageEntities
+            .Select(c => MapCoupon(c, usage.GetValueOrDefault(c.Id)))
+            .ToList();
+
+        return ServiceResult<PagedResult<CouponDto>>.Ok(
+            new PagedResult<CouponDto>(items, total, query.Page, query.PageSize));
     }
 
-    // Devuelve un cupón por id, esté activo o no.
-    public async Task<PromotionServiceResult<CouponDto>> GetCouponByIdAsync(int id, CancellationToken ct)
+    /// <summary>Devuelve un cupón por id, esté activo o no.</summary>
+    public async Task<ServiceResult<CouponDto>> GetCouponByIdAsync(int id, CancellationToken ct)
     {
         var entity = await _db.Coupons
             .AsNoTracking()
             .FirstOrDefaultAsync(c => c.Id == id, ct);
 
         if (entity is null)
-            return PromotionServiceResult<CouponDto>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
+            return ServiceResult<CouponDto>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
 
         var usage = await GetCouponUsageMapAsync([entity.Id], ct);
-        return PromotionServiceResult<CouponDto>.Ok(MapCoupon(entity, usage.GetValueOrDefault(entity.Id)));
+        return ServiceResult<CouponDto>.Ok(MapCoupon(entity, usage.GetValueOrDefault(entity.Id)));
     }
 
-    // Crea un cupón normalizando el código a mayúsculas y validando que no se repita.
-    public async Task<PromotionServiceResult<CouponDto>> CreateCouponAsync(CouponUpsertDto dto, CancellationToken ct)
+    /// <summary>Crea un cupón normalizando el código a mayúsculas, validando que no se repita y auditando.</summary>
+    public async Task<ServiceResult<CouponDto>> CreateCouponAsync(
+        CouponUpsertDto dto, ClaimsPrincipal user, CancellationToken ct)
     {
         var validationError = ValidateCouponInput(dto);
         if (validationError is not null)
-            return PromotionServiceResult<CouponDto>.Fail(400, "Datos inválidos", validationError);
+            return ServiceResult<CouponDto>.Fail(400, "Datos inválidos", validationError);
 
         var normalizedCode = NormalizeCode(dto.Code);
         var normalizedKind = NormalizeKind(dto.DiscountKind);
@@ -249,7 +322,7 @@ public sealed class PromotionsService
         // El código es único en la base de datos, por eso se valida antes de insertar.
         var duplicate = await _db.Coupons.AnyAsync(c => c.Code == normalizedCode, ct);
         if (duplicate)
-            return PromotionServiceResult<CouponDto>.Fail(409, "Conflicto", $"Ya existe un cupón con el código '{normalizedCode}'.");
+            return ServiceResult<CouponDto>.Fail(409, "Conflicto", $"Ya existe un cupón con el código '{normalizedCode}'.");
 
         var entity = new Coupon
         {
@@ -267,29 +340,58 @@ public sealed class PromotionsService
             Active = dto.Active
         };
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
         _db.Coupons.Add(entity);
         await _db.SaveChangesAsync(ct);
 
-        return PromotionServiceResult<CouponDto>.Ok(MapCoupon(entity, 0), StatusCodes.Status201Created);
+        _audit.Log(
+            "Coupons",
+            "INSERT",
+            entity.Id.ToString(),
+            user.GetAccountId(),
+            new { entity.Name, entity.Code, entity.DiscountKind, entity.Percentage, entity.Amount,
+                  entity.StartDate, entity.FinishDate, entity.MaxUses, entity.MinPurchaseAmount, entity.Active });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<CouponDto>.Ok(MapCoupon(entity, 0), StatusCodes.Status201Created);
     }
 
-    // Actualiza un cupón existente, validando que el nuevo código no choque con otro.
-    public async Task<PromotionServiceResult<CouponDto>> UpdateCouponAsync(int id, CouponUpsertDto dto, CancellationToken ct)
+    /// <summary>Actualiza un cupón existente, validando que el nuevo código no choque con otro.</summary>
+    public async Task<ServiceResult<CouponDto>> UpdateCouponAsync(
+        int id, CouponUpsertDto dto, ClaimsPrincipal user, CancellationToken ct)
     {
         var validationError = ValidateCouponInput(dto);
         if (validationError is not null)
-            return PromotionServiceResult<CouponDto>.Fail(400, "Datos inválidos", validationError);
+            return ServiceResult<CouponDto>.Fail(400, "Datos inválidos", validationError);
 
         var entity = await _db.Coupons.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (entity is null)
-            return PromotionServiceResult<CouponDto>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
+            return ServiceResult<CouponDto>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
 
         var normalizedCode = NormalizeCode(dto.Code);
         var normalizedKind = NormalizeKind(dto.DiscountKind);
 
         var duplicate = await _db.Coupons.AnyAsync(c => c.Code == normalizedCode && c.Id != id, ct);
         if (duplicate)
-            return PromotionServiceResult<CouponDto>.Fail(409, "Conflicto", $"Ya existe otro cupón con el código '{normalizedCode}'.");
+            return ServiceResult<CouponDto>.Fail(409, "Conflicto", $"Ya existe otro cupón con el código '{normalizedCode}'.");
+
+        // Estado previo para la auditoría; se toma antes de modificar la entidad.
+        var previous = new
+        {
+            entity.Name,
+            entity.Code,
+            entity.DiscountKind,
+            entity.Percentage,
+            entity.Amount,
+            entity.StartDate,
+            entity.FinishDate,
+            entity.MaxUses,
+            entity.MinPurchaseAmount,
+            entity.Active
+        };
 
         entity.Name = dto.Name.Trim();
         entity.Code = normalizedCode;
@@ -303,32 +405,50 @@ public sealed class PromotionsService
         entity.MinPurchaseAmount = dto.MinPurchaseAmount ?? 0m;
         entity.Active = dto.Active;
 
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _audit.Log(
+            "Coupons",
+            "UPDATE",
+            entity.Id.ToString(),
+            user.GetAccountId(),
+            new { entity.Name, entity.Code, entity.DiscountKind, entity.Percentage, entity.Amount,
+                  entity.StartDate, entity.FinishDate, entity.MaxUses, entity.MinPurchaseAmount, entity.Active },
+            previous);
+
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var usage = await GetCouponUsageMapAsync([entity.Id], ct);
-        return PromotionServiceResult<CouponDto>.Ok(MapCoupon(entity, usage.GetValueOrDefault(entity.Id)));
+        return ServiceResult<CouponDto>.Ok(MapCoupon(entity, usage.GetValueOrDefault(entity.Id)));
     }
 
-    // Borrado lógico del cupón.
-    public async Task<PromotionServiceResult<bool>> DeleteCouponAsync(int id, CancellationToken ct)
+    /// <summary>Borrado lógico del cupón, idempotente y auditado.</summary>
+    public async Task<ServiceResult<bool>> DeleteCouponAsync(int id, ClaimsPrincipal user, CancellationToken ct)
     {
         var entity = await _db.Coupons.FirstOrDefaultAsync(c => c.Id == id, ct);
 
         if (entity is null)
-            return PromotionServiceResult<bool>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
+            return ServiceResult<bool>.Fail(404, "No encontrado", $"No existe un cupón con id {id}.");
 
-        // Si ya estaba inactivo la operación es idempotente y no escribe de nuevo.
-        if (entity.Active)
-        {
-            entity.Active = false;
-            await _db.SaveChangesAsync(ct);
-        }
+        // Si ya estaba inactivo la operación es idempotente y no escribe ni audita de nuevo.
+        if (!entity.Active)
+            return ServiceResult<bool>.Ok(true, StatusCodes.Status204NoContent);
 
-        return PromotionServiceResult<bool>.Ok(true);
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        entity.Active = false;
+        _audit.Log("Coupons", "DELETE", entity.Id.ToString(), user.GetAccountId(),
+            new { entity.Name, entity.Code, entity.Active });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<bool>.Ok(true, StatusCodes.Status204NoContent);
     }
 
-    // Uso de cada cupón según vw_CouponUsage (veces usado, restantes y total descontado).
-    public async Task<PromotionServiceResult<List<CouponUsageDto>>> GetCouponUsageAsync(CancellationToken ct)
+    /// <summary>Uso de cada cupón según vw_CouponUsage (veces usado, restantes y total descontado).</summary>
+    public async Task<ServiceResult<List<CouponUsageDto>>> GetCouponUsageAsync(CancellationToken ct)
     {
         var rows = await _db.VwCouponUsages
             .AsNoTracking()
@@ -349,104 +469,35 @@ public sealed class PromotionsService
             TotalDiscounted = v.TotalDiscounted
         }).ToList();
 
-        return PromotionServiceResult<List<CouponUsageDto>>.Ok(items);
+        return ServiceResult<List<CouponUsageDto>>.Ok(items);
     }
 
-    // Valida un cupón antes de cobrar: existencia, vigencia, usos, método de pago y compra mínima.
-    // No es un error HTTP cuando el cupón no aplica: se responde 200 con IsValid = false y el motivo.
-    public async Task<PromotionServiceResult<CouponValidationResultDto>> ValidateCouponAsync(
-        CouponValidationRequestDto dto,
-        CancellationToken ct)
+    /// <summary>
+    /// Valida un cupón antes de cobrar usando la misma regla que Shop y Pos.
+    /// No es un error HTTP cuando el cupón no aplica: se responde 200 con IsValid = false y el motivo.
+    /// </summary>
+    public async Task<ServiceResult<CouponValidationResultDto>> ValidateCouponAsync(
+        CouponValidationRequestDto dto, CancellationToken ct)
     {
-        var normalizedCode = NormalizeCode(dto.Code);
+        var validation = await _couponValidator.ValidateAsync(
+            dto.Code, dto.PurchaseAmount, dto.PaymentMethodId, ct);
 
-        var coupon = await _db.Coupons
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Code == normalizedCode, ct);
-
-        if (coupon is null || !coupon.Active)
-            return InvalidCoupon(normalizedCode, null, "El cupón no existe o no está activo.");
-
-        // Vigencia por fecha (día completo), comparando en UTC.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var startDate = DateOnly.FromDateTime(coupon.StartDate);
-        var endDate = DateOnly.FromDateTime(coupon.FinishDate);
-
-        if (today < startDate)
-            return InvalidCoupon(normalizedCode, coupon.Id, $"El cupón estará vigente a partir del {startDate:dd/MM/yyyy}.");
-
-        if (today > endDate)
-            return InvalidCoupon(normalizedCode, coupon.Id, $"El cupón venció el {endDate:dd/MM/yyyy}.");
-
-        // Límite de usos: el conteo sale de la vista y no incluye facturas anuladas.
-        if (coupon.MaxUses.HasValue)
+        return ServiceResult<CouponValidationResultDto>.Ok(new CouponValidationResultDto
         {
-            var usage = await _db.VwCouponUsages
-                .AsNoTracking()
-                .FirstOrDefaultAsync(v => v.CouponsId == coupon.Id, ct);
-
-            var timesUsed = usage?.TimesUsed ?? 0;
-            if (timesUsed >= coupon.MaxUses.Value)
-                return InvalidCoupon(normalizedCode, coupon.Id, $"El cupón alcanzó su límite de {coupon.MaxUses.Value} usos.");
-        }
-
-        // El método de pago debe existir, estar activo y permitir descuentos.
-        if (dto.PaymentMethodId.HasValue)
-        {
-            var method = await _db.PaymentMethods
-                .AsNoTracking()
-                .FirstOrDefaultAsync(pm => pm.Id == dto.PaymentMethodId.Value, ct);
-
-            if (method is null || !method.Active)
-                return InvalidCoupon(normalizedCode, coupon.Id, "El método de pago indicado no existe o está inactivo.");
-
-            if (!method.ApplyDiscounts)
-                return InvalidCoupon(normalizedCode, coupon.Id, $"El método de pago '{method.Name}' no permite descuentos.");
-        }
-
-        // Compra mínima configurada en el cupón.
-        if (coupon.MinPurchaseAmount > 0m && dto.PurchaseAmount < coupon.MinPurchaseAmount)
-            return InvalidCoupon(normalizedCode, coupon.Id, $"El monto mínimo de compra para este cupón es {coupon.MinPurchaseAmount:0.00}.");
-
-        // Cálculo del descuento según el tipo de cupón.
-        decimal discountAmount;
-        if (string.Equals(coupon.DiscountKind, "P", StringComparison.OrdinalIgnoreCase))
-        {
-            var percentage = coupon.Percentage ?? 0m;
-            discountAmount = decimal.Round(dto.PurchaseAmount * (percentage / 100m), 2, MidpointRounding.AwayFromZero);
-        }
-        else
-        {
-            var amount = coupon.Amount ?? 0m;
-            // Un descuento por monto nunca puede superar el total de la compra.
-            discountAmount = amount < dto.PurchaseAmount ? amount : dto.PurchaseAmount;
-        }
-
-        return PromotionServiceResult<CouponValidationResultDto>.Ok(new CouponValidationResultDto
-        {
-            IsValid = true,
-            CouponId = coupon.Id,
-            Code = normalizedCode,
-            DiscountAmount = discountAmount,
-            FinalAmount = decimal.Round(dto.PurchaseAmount - discountAmount, 2, MidpointRounding.AwayFromZero)
+            IsValid = validation.IsValid,
+            Reason = validation.Reason,
+            CouponId = validation.CouponId,
+            Code = validation.Code,
+            DiscountAmount = validation.DiscountAmount,
+            FinalAmount = validation.FinalAmount
         });
     }
 
-    // ------------------------- Apoyo -------------------------
+    // ------------------------------------------------------------------
+    // Apoyo
+    // ------------------------------------------------------------------
 
-    // Construye la respuesta estándar de cupón no aplicable (siempre 200 con IsValid = false).
-    private static PromotionServiceResult<CouponValidationResultDto> InvalidCoupon(string code, int? couponId, string reason) =>
-        PromotionServiceResult<CouponValidationResultDto>.Ok(new CouponValidationResultDto
-        {
-            IsValid = false,
-            CouponId = couponId,
-            Code = code,
-            Reason = reason,
-            DiscountAmount = 0m,
-            FinalAmount = 0m
-        });
-
-    // Lee el conteo de usos de los cupones indicados en una sola consulta.
+    /// <summary>Lee el conteo de usos de los cupones indicados en una sola consulta.</summary>
     private async Task<Dictionary<int, int>> GetCouponUsageMapAsync(List<int> couponIds, CancellationToken ct)
     {
         if (couponIds.Count == 0)
@@ -460,7 +511,7 @@ public sealed class PromotionsService
         return rows.ToDictionary(v => v.CouponsId, v => v.TimesUsed ?? 0);
     }
 
-    // Reglas de negocio del descuento; devuelve el mensaje de error o null si es válido.
+    /// <summary>Reglas de negocio del descuento; devuelve el mensaje de error o null si es válido.</summary>
     private async Task<string?> ValidateDiscountAsync(DiscountUpsertDto dto, CancellationToken ct)
     {
         // Coherencia de fechas, igual que la restricción CK_Discounts_Dates.
@@ -514,7 +565,7 @@ public sealed class PromotionsService
         return null;
     }
 
-    // Reglas de negocio del cupón al crearlo o editarlo.
+    /// <summary>Reglas de negocio del cupón al crearlo o editarlo.</summary>
     private static string? ValidateCouponInput(CouponUpsertDto dto)
     {
         // Coherencia de fechas, igual que la restricción CK_Coupons_Dates.
@@ -549,21 +600,21 @@ public sealed class PromotionsService
         return null;
     }
 
-    // Inicio de vigencia en UTC a las 00:00:00.
+    /// <summary>Inicio de vigencia en UTC a las 00:00:00.</summary>
     private static DateTime ToUtcStart(DateOnly date) =>
         date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
-    // Fin de vigencia en UTC al final del día, para que el día completo cuente.
+    /// <summary>Fin de vigencia en UTC al final del día, para que el día completo cuente.</summary>
     private static DateTime ToUtcEnd(DateOnly date) =>
         date.ToDateTime(new TimeOnly(23, 59, 59), DateTimeKind.Utc);
 
-    // Código de cupón normalizado: sin espacios y en mayúsculas.
-    private static string NormalizeCode(string code) => code.Trim().ToUpperInvariant();
+    /// <summary>Código de cupón normalizado: sin espacios y en mayúsculas.</summary>
+    internal static string NormalizeCode(string code) => code.Trim().ToUpperInvariant();
 
-    // Tipo de descuento normalizado a 'P' o 'A'.
+    /// <summary>Tipo de descuento normalizado a 'P' o 'A'.</summary>
     private static string NormalizeKind(string kind) => kind.Trim().ToUpperInvariant();
 
-    // Traduce la entidad de descuento y sus objetivos a su DTO de salida.
+    /// <summary>Traduce la entidad de descuento y sus objetivos a su DTO de salida.</summary>
     private static DiscountDto MapDiscount(Discount discount, IEnumerable<DiscountTarget> discountTargets) => new()
     {
         Id = discount.Id,
@@ -582,7 +633,7 @@ public sealed class PromotionsService
             .ToList()
     };
 
-    // Traduce la entidad de cupón a su DTO de salida, incluyendo usos acumulados.
+    /// <summary>Traduce la entidad de cupón a su DTO de salida, incluyendo usos acumulados.</summary>
     private static CouponDto MapCoupon(Coupon coupon, int timesUsed) => new()
     {
         Id = coupon.Id,

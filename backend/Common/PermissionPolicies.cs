@@ -29,6 +29,11 @@ public static class PermissionCodes
     public const string HrUpdate = "hr.update";
     public const string HrDelete = "hr.delete";
 
+    public const string PromotionCreate = "promotion.create";
+    public const string PromotionRead = "promotion.read";
+    public const string PromotionUpdate = "promotion.update";
+    public const string PromotionDelete = "promotion.delete";
+
     public const string FinanceRead = "finance.read";
 
     public const string StoreCreate = "store.create";
