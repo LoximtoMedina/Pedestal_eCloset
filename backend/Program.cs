@@ -15,7 +15,7 @@ using Pedestal.Api.Features.Hr;
 using Pedestal.Api.Features.Inventory;
 using Pedestal.Api.Features.Pos;
 using Pedestal.Api.Features.Promotions;
-// using Pedestal.Api.Features.Purchases;
+using Pedestal.Api.Features.Purchases;
 using Pedestal.Api.Features.User;
 using Pedestal.Api.Infrastructure.Storage;
 using Pedestal.Api.Rules;
@@ -79,7 +79,7 @@ builder.Services.AddScoped<HrService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<PosService>();
 builder.Services.AddScoped<PromotionsService>();
-// builder.Services.AddScoped<PurchasesService>();
+builder.Services.AddScoped<PurchasesService>();
 builder.Services.AddScoped<UserService>();
 
 // --- Infraestructura: almacenamiento de imágenes (Cloudinary) ---

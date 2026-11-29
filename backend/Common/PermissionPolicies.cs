@@ -33,6 +33,10 @@ public static class PermissionCodes
     public const string PromotionRead = "promotion.read";
     public const string PromotionUpdate = "promotion.update";
     public const string PromotionDelete = "promotion.delete";
+    public const string PurchaseCreate = "purchase.create";
+    public const string PurchaseRead = "purchase.read";
+    public const string PurchaseUpdate = "purchase.update";
+    public const string PurchaseDelete = "purchase.delete";
 
     public const string FinanceRead = "finance.read";
 
