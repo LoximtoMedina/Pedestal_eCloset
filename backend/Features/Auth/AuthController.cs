@@ -1,6 +1,7 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Pedestal.Api.Common;
 using Pedestal.Api.Features.Auth.Dtos;
 
 namespace Pedestal.Api.Features.Auth;

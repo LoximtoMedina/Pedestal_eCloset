@@ -1,7 +1,9 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Features.Auth;
 using Pedestal.Api.Features.Shop;
@@ -55,7 +57,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
+// --- Autorización por permiso: cada [Authorize(Policy = "inventory.read")]
+//     exige el claim "permission" que emite AuthService al iniciar sesión ---
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddScoped<AuditService>();
 
 // --- Servicios por feature (Scoped por petición HTTP) ---
 builder.Services.AddScoped<ShopService>();
