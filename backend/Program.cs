@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +8,7 @@ using Pedestal.Api.Data;
 using Pedestal.Api.Features.Auth;
 using Pedestal.Api.Features.Shop;
 // Descomentar conforme se creen sus clases:
-// using Pedestal.Api.Features.Admin;
+using Pedestal.Api.Features.Admin;
 // using Pedestal.Api.Features.Dashboards;
 // using Pedestal.Api.Features.Ecloset;
 // using Pedestal.Api.Features.Hr;
@@ -68,7 +68,7 @@ builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
 // Descomentar conforme se creen sus clases:
-// builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<AdminService>();
 // builder.Services.AddScoped<DashboardsService>();
 // builder.Services.AddScoped<EclosetService>();
 // builder.Services.AddScoped<HrService>();
