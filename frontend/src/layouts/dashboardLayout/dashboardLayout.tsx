@@ -5,7 +5,7 @@ import { Outlet, useNavigate } from 'react-router';
 import logo from '../../assets/PedestalLogo.svg';
 import '../../components/header/header.css';
 import SideBar, { type SideBarSection } from '../../components/sideBar/sideBar';
-import { useAuth } from '../../context/authContext';
+import { useAuth } from '../../hooks/authHook';
 import type { LayoutNavOutletContext } from '../../hooks/useLayoutNavItems';
 import { useViewportType } from '../../hooks/useViewportType';
 import './dashboardLayout.css';
@@ -14,7 +14,7 @@ function DashboardLayout() {
   const viewport = useViewportType();
   const [drawerOpened, { toggle: toggleDrawer, close: closeDrawer }] = useDisclosure(false);
   const navigate = useNavigate();
-  const { user, logoutMock } = useAuth();
+  const { user, logout } = useAuth();
   const [sidebarItems, setSidebarItems] = useState<SideBarSection[]>([]);
 
   const isMobile = viewport === 'mobile';
@@ -25,14 +25,14 @@ function DashboardLayout() {
   };
 
   const handleLogout = () => {
-    logoutMock();
+    logout();
     navigate('/login');
   };
 
   const sideBarUser = user
     ? {
-        name: `${user.primerNombre ?? ''} ${user.primerApellido ?? ''}`.trim() || undefined,
-        email: user.correo,
+        name: user.username || user.email || undefined,
+        email: user.email,
         avatarSrc: user.avatarSrc,
       }
     : null;

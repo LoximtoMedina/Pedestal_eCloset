@@ -1,12 +1,13 @@
 /* ==========================================================================
-   1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
+1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
 import { Routes, Route, Navigate, useNavigate } from 'react-router';
-import { useAuth, getDashboardRoute } from '../context/authContext';
+import { useAuth, getDashboardRoute } from '../hooks/authHook';
+import { registerUser, saveAuthToken } from '../services/authService';
 
 /* 
 ==========================================================================
-  2. LAYOUTS, GUARDAS DE RUTA Y VISTAS
+2. LAYOUTS, GUARDAS DE RUTA Y VISTAS
 ========================================================================== 
 */
 import PublicLayout from '../layouts/publicLayout/publicLayout';
@@ -48,31 +49,30 @@ import Stock from '../pages/inventory/stock/stock';
 import StockMovements from '../pages/inventory/stockMovements/stockMovements';
 
 // Ruta de Promotions
-import Coupons from '../pages/promotions/coupons/coupons'
-import Discounts from '../pages/promotions/discounts/discounts'
+import Coupons from '../pages/promotions/coupons/coupons';
+import Discounts from '../pages/promotions/discounts/discounts';
 
 // Ruta de Purchases
-import PurchaseOrders from '../pages/purchases/purchaseOrders/purchaseOrders'
-import Suppliers from '../pages/purchases/suppliers/suppliers'
+import PurchaseOrders from '../pages/purchases/purchaseOrders/purchaseOrders';
+import Suppliers from '../pages/purchases/suppliers/suppliers';
 
 // Ruta de Shop
 import Cart from '../pages/shop/cart/cart';
-import Catalog from '../pages/shop/catalog/catalog'; 
-import CheckOut from '../pages/shop/checkout/checkout'
-import ProductDetail from '../pages/shop/productDetail/productDetail'
+import Catalog from '../pages/shop/catalog/catalog';
+import CheckOut from '../pages/shop/checkout/checkout';
+import ProductDetail from '../pages/shop/productDetail/productDetail';
 
 // Ruta de User
 import Profile from '../pages/user/profile/profile';
 import MyOrders from '../pages/user/myOrders/myOrders';
 
-
 /* ==========================================================================
-   3. ENRUTADOR PRINCIPAL DE LA APLICACIÓN
+3. ENRUTADOR PRINCIPAL DE LA APLICACIÓN
    ========================================================================== */
 function AppRoutes() {
-  const { isAuthenticated, user, loginMock } = useAuth();
+  const { isAuthenticated, user, login, refreshSession } = useAuth();
   const navigate = useNavigate();
-  const dashboardTarget = getDashboardRoute(user?.role);
+  const dashboardTarget = getDashboardRoute(user?.roles?.[0], user?.initialRoute);
 
   return (
     <Routes>
@@ -85,8 +85,8 @@ function AppRoutes() {
           ) : (
             <Login
               onRegisterClick={() => navigate('/signup')}
-              onSubmit={({ email }) => {
-                loginMock({ identifier: email });
+              onSubmit={async ({ email, password }) => {
+                await login({ identifier: email, password: password ?? '' });
                 navigate('/');
               }}
             />
@@ -102,13 +102,23 @@ function AppRoutes() {
           ) : (
             <SignUp
               onLoginClick={() => navigate('/login')}
-              onSubmit={(data) => {
-                loginMock({
-                  correo: data.correo,
-                  nombreUsuario: data.nombreUsuario,
-                  primerNombre: data.primerNombre,
-                  primerApellido: data.primerApellido,
+              onSubmit={async (data) => {
+                const authResponse = await registerUser({
+                  documentNumber: data.documentoIdentidad,
+                  phone: data.telefono,
+                  firstName: data.primerNombre,
+                  middleName: data.segundoNombre || null,
+                  firstSurname: data.primerApellido,
+                  secondSurname: data.segundoApellido || null,
+                  email: data.correo,
+                  username: data.nombreUsuario,
+                  city: data.ciudad,
+                  addressLine: data.direccion,
+                  password: data.contrasena,
+                  confirmPassword: data.confirmarContrasena,
                 });
+                saveAuthToken(authResponse.token, true);
+                await refreshSession();
                 navigate('/');
               }}
             />
@@ -126,7 +136,6 @@ function AppRoutes() {
         <Route path="/shop/catalog/product-detail" element={<ProductDetail />} />
       </Route>
 
-      
       <Route element={<ProtectedRoute />}>
         {/* Rutas que UTILIZAN el LAYOUT PÚBLICO y que NECESITAN una SESIÓN ACTIVA */}
         <Route element={<PublicLayout />}>
@@ -151,7 +160,7 @@ function AppRoutes() {
           <Route path="/admin/areas" element={<AreasAdmin />} />
           <Route path="/admin/roles" element={<RolesAdmin />} />
           <Route path="/admin/stores" element={<StoresAdmin />} />
-          
+
           {/* Dashboards */}
           <Route path="/dashboards/store" element={<StoreDashboard />} />
           <Route path="/dashboards/area" element={<AreaDashboard />} />
@@ -173,13 +182,10 @@ function AppRoutes() {
           {/* Purchases */}
           <Route path="/purchases/purchase-orders" element={<PurchaseOrders />} />
           <Route path="/purchases/suppliers" element={<Suppliers />} />
-
-
         </Route>
 
         {/* Rutas que NO UTILIZAN NINGUN LAYOUT y que NECESITAN una SESIÓN ACTIVA */}
         <Route path="/pos" element={<POS />} />
-        
       </Route>
 
       {/* RUTA COMODÍN: Redirección por defecto ante rutas inexistentes */}

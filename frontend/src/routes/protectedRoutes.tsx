@@ -1,11 +1,11 @@
 /* ==========================================================================
-   1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
+1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
 import { Navigate, Outlet } from 'react-router';
-import { useAuth } from '../context/authContext';
+import { useAuth } from '../hooks/authHook';
 
 /* ==========================================================================
-   2. TIPOS Y CONTRATO DE PROPS
+2. TIPOS Y CONTRATO DE PROPS
    ========================================================================== */
 interface ProtectedRoutesProps {
   redirectTo?: string;
@@ -13,13 +13,17 @@ interface ProtectedRoutesProps {
 }
 
 /* ==========================================================================
-   3. GUARDA DE RUTAS PRIVADAS (SESIÓN Y PERMISO OPCIONAL)
+3. GUARDA DE RUTAS PRIVADAS (SESIÓN Y PERMISO OPCIONAL)
    ========================================================================== */
 function ProtectedRoute({
   redirectTo = '/login',
   requiredPermission,
 }: ProtectedRoutesProps) {
-  const { isAuthenticated, hasPermission } = useAuth();
+  const { isAuthenticated, isLoadingSession, hasPermission } = useAuth();
+
+  if (isLoadingSession) {
+    return null;
+  }
 
   // Bloquea el acceso si no hay sesión activa
   if (!isAuthenticated) {

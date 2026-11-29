@@ -10,9 +10,9 @@ export interface RegisterRequestPayload {
   documentNumber: string;
   phone: string;
   firstName: string;
-  middleName?: string;
+  middleName: string | null;
   firstSurname: string;
-  secondSurname?: string;
+  secondSurname: string | null;
   email: string;
   username: string;
   city: string;
