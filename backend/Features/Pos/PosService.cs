@@ -12,11 +12,13 @@ public sealed class PosService
 {
     private readonly PedestalDbContext _db;
     private readonly CouponValidator _couponValidator;
+    private readonly StockRules _stockRules;
 
-    public PosService(PedestalDbContext db, CouponValidator couponValidator)
+    public PosService(PedestalDbContext db, CouponValidator couponValidator, StockRules stockRules)
     {
         _db = db;
         _couponValidator = couponValidator;
+        _stockRules = stockRules;
     }
 
     public async Task<ServiceResult<List<CashRegisterDto>>> GetRegistersAsync(
@@ -557,9 +559,7 @@ public sealed class PosService
                     UnitPrice = d.UnitPrice,
                     DiscountAmount = d.LineDisc,
                     TaxAmount = d.LineTax,
-                    SubTotal = d.LineSub,
-                    // El total de la línea sí queda neto del cupón y con el IVA recalculado.
-                    Total = d.LineTot
+                    // SubTotal y Total son columnas calculadas: las llena SQL Server.
                 });
 
                 receiptLines.Add(new ReceiptLineDto
@@ -766,37 +766,8 @@ public sealed class PosService
         {
             bill.Status = "CANCELLED";
 
-            foreach (var detail in bill.BillDetails)
-            {
-                var targetCubicle = await _db.ClothesInCubicles
-                    .Include(cic => cic.Cubicle)
-                        .ThenInclude(c => c!.Rack)
-                    .Where(cic => cic.ClotheVariantId == detail.ClotheVariantId &&
-                                  cic.Cubicle != null &&
-                                  cic.Cubicle.Rack != null &&
-                                  cic.Cubicle.Rack.StoreId == bill.StoreId)
-                    .OrderBy(cic => cic.CubicleId)
-                    .FirstOrDefaultAsync(ct);
-
-                if (targetCubicle is not null)
-                {
-                    targetCubicle.Quantity += detail.Quantity;
-                }
-
-                _db.StockMovements.Add(new StockMovement
-                {
-                    ClotheVariantId = detail.ClotheVariantId,
-                    ToStoreId = bill.StoreId,
-                    ToCubicleId = targetCubicle?.CubicleId,
-                    BillDetailsId = detail.Id,
-                    EmployeeId = employeeId,
-                    Quantity = detail.Quantity,
-                    MovementType = "IN",
-                    Reason = $"CANCEL_BILL_{bill.BillCode}",
-                    RegistrationDate = now,
-                    Active = true
-                });
-            }
+            await _stockRules.RestoreBillStockAsync(
+                bill, employeeId, $"CANCEL_BILL_{bill.BillCode}", now, ct);
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);

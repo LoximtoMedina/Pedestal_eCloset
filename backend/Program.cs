@@ -16,7 +16,7 @@ using Pedestal.Api.Features.Inventory;
 using Pedestal.Api.Features.Pos;
 using Pedestal.Api.Features.Promotions;
 // using Pedestal.Api.Features.Purchases;
-// using Pedestal.Api.Features.User;
+using Pedestal.Api.Features.User;
 using Pedestal.Api.Infrastructure.Storage;
 using Pedestal.Api.Rules;
 
@@ -65,9 +65,9 @@ builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProv
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddScoped<AuditService>();
 
-// --- Reglas compartidas entre features (cupones para Promotions, Shop y Pos) ---
+// --- Reglas compartidas entre features (cupones y stock para Shop, Pos y User) ---
 builder.Services.AddScoped<CouponValidator>();
-
+builder.Services.AddScoped<StockRules>();
 // --- Servicios por feature (Scoped por petición HTTP) ---
 builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
@@ -80,7 +80,7 @@ builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<PosService>();
 builder.Services.AddScoped<PromotionsService>();
 // builder.Services.AddScoped<PurchasesService>();
-// builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<UserService>();
 
 // --- Infraestructura: almacenamiento de imágenes (Cloudinary) ---
 builder.Services.Configure<CloudinaryOptions>(
