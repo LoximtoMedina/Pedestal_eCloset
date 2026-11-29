@@ -32,13 +32,17 @@ public sealed class PromotionsService
     // ------------------------- Descuentos -------------------------
 
     // Lista los descuentos con búsqueda opcional por nombre.
-    // Se incluyen los inactivos a propósito: el panel los necesita para poder reactivarlos.
-    public async Task<PromotionServiceResult<List<DiscountDto>>> GetDiscountsAsync(string? search, CancellationToken ct)
+    // Por regla del proyecto solo se devuelven los activos; el panel pide los inactivos con includeInactive.
+    public async Task<PromotionServiceResult<List<DiscountDto>>> GetDiscountsAsync(string? search, bool includeInactive, CancellationToken ct)
     {
         var query = _db.Discounts
             .AsNoTracking()
             .Include(d => d.DiscountTargets)
             .AsQueryable();
+
+        // Filtro de borrado lógico: los descuentos desactivados no aparecen salvo que se pidan.
+        if (!includeInactive)
+            query = query.Where(d => d.Active);
 
         // Filtro por nombre solo cuando llega un término de búsqueda.
         if (!string.IsNullOrWhiteSpace(search))
@@ -190,10 +194,15 @@ public sealed class PromotionsService
 
     // ------------------------- Cupones -------------------------
 
-    // Lista los cupones (incluye inactivos) con búsqueda opcional por código o nombre.
-    public async Task<PromotionServiceResult<List<CouponDto>>> GetCouponsAsync(string? search, CancellationToken ct)
+    // Lista los cupones con búsqueda opcional por código o nombre.
+    // Por regla del proyecto solo se devuelven los activos; el panel pide los inactivos con includeInactive.
+    public async Task<PromotionServiceResult<List<CouponDto>>> GetCouponsAsync(string? search, bool includeInactive, CancellationToken ct)
     {
         var query = _db.Coupons.AsNoTracking();
+
+        // Filtro de borrado lógico: los cupones desactivados no aparecen salvo que se pidan.
+        if (!includeInactive)
+            query = query.Where(c => c.Active);
 
         // Filtro por código o nombre cuando llega un término de búsqueda.
         if (!string.IsNullOrWhiteSpace(search))

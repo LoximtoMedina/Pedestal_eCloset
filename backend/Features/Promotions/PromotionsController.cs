@@ -20,12 +20,12 @@ public sealed class PromotionsController : ControllerBase
 
     // ------------------------- Descuentos -------------------------
 
-    // GET /api/promotions/discounts?search=texto
+    // GET /api/promotions/discounts?search=texto&includeInactive=false
     [HttpGet("discounts")]
     [ProducesResponseType(typeof(List<DiscountDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetDiscounts([FromQuery] string? search, CancellationToken ct)
+    public async Task<IActionResult> GetDiscounts([FromQuery] string? search, [FromQuery] bool includeInactive, CancellationToken ct)
     {
-        var result = await _promotionsService.GetDiscountsAsync(search, ct);
+        var result = await _promotionsService.GetDiscountsAsync(search, includeInactive, ct);
         return ToActionResult(result, StatusCodes.Status200OK);
     }
 
@@ -85,12 +85,12 @@ public sealed class PromotionsController : ControllerBase
 
     // ------------------------- Cupones -------------------------
 
-    // GET /api/promotions/coupons?search=texto
+    // GET /api/promotions/coupons?search=texto&includeInactive=false
     [HttpGet("coupons")]
     [ProducesResponseType(typeof(List<CouponDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetCoupons([FromQuery] string? search, CancellationToken ct)
+    public async Task<IActionResult> GetCoupons([FromQuery] string? search, [FromQuery] bool includeInactive, CancellationToken ct)
     {
-        var result = await _promotionsService.GetCouponsAsync(search, ct);
+        var result = await _promotionsService.GetCouponsAsync(search, includeInactive, ct);
         return ToActionResult(result, StatusCodes.Status200OK);
     }
 

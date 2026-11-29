@@ -48,7 +48,8 @@ public sealed class DiscountUpsertDto
     [Required]
     public DateOnly? EndDate { get; set; }
 
-    [Range(1, 100)]
+    // Rango decimal exacto: con [Range(1, 100)] un valor como 0.6 se redondeaba y pasaba la validación.
+    [Range(typeof(decimal), "1", "100", ErrorMessage = "El porcentaje de descuento debe estar entre 1 y 100.")]
     public decimal Percentage { get; set; }
 
     public bool Active { get; set; } = true;
@@ -125,8 +126,8 @@ public sealed class CouponUpsertDto
     [Required, RegularExpression("^(P|A)$", ErrorMessage = "DiscountKind debe ser 'P' (porcentaje) o 'A' (monto).")]
     public string DiscountKind { get; set; } = "P";
 
-    // Solo se usa cuando DiscountKind es 'P'.
-    [Range(1, 100)]
+    // Solo se usa cuando DiscountKind es 'P'. Rango decimal exacto para no redondear valores con decimales.
+    [Range(typeof(decimal), "1", "100", ErrorMessage = "El porcentaje debe estar entre 1 y 100.")]
     public decimal? Percentage { get; set; }
 
     // Solo se usa cuando DiscountKind es 'A'.
