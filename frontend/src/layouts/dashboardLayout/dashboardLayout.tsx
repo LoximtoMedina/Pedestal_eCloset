@@ -1,19 +1,20 @@
 import { useState, type MouseEvent } from 'react';
-import { Box, Burger, Drawer, Flex } from '@mantine/core';
+import { Burger, Drawer } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { Outlet, useNavigate } from 'react-router';
-import logo from '../assets/PedestalLogo.svg';
-import '../components/header/header.css';
-import SideBar, { type SideBarSection } from '../components/sideBar/sideBar';
-import { useAuth } from '../context/authContext';
-import type { LayoutNavOutletContext } from '../hooks/useLayoutNavItems';
-import { useViewportType } from '../hooks/useViewportType';
+import logo from '../../assets/PedestalLogo.svg';
+import '../../components/header/header.css';
+import SideBar, { type SideBarSection } from '../../components/sideBar/sideBar';
+import { useAuth } from '../../hooks/authHook';
+import type { LayoutNavOutletContext } from '../../hooks/useLayoutNavItems';
+import { useViewportType } from '../../hooks/useViewportType';
+import './dashboardLayout.css';
 
 function DashboardLayout() {
   const viewport = useViewportType();
   const [drawerOpened, { toggle: toggleDrawer, close: closeDrawer }] = useDisclosure(false);
   const navigate = useNavigate();
-  const { user, logoutMock } = useAuth();
+  const { user, logout } = useAuth();
   const [sidebarItems, setSidebarItems] = useState<SideBarSection[]>([]);
 
   const isMobile = viewport === 'mobile';
@@ -24,31 +25,23 @@ function DashboardLayout() {
   };
 
   const handleLogout = () => {
-    logoutMock();
+    logout();
     navigate('/login');
   };
 
   const sideBarUser = user
     ? {
-        name: `${user.primerNombre ?? ''} ${user.primerApellido ?? ''}`.trim() || undefined,
-        email: user.correo,
+        name: `${user.firstName ?? ''} ${user.firstSurname ?? ''}`.trim() || undefined,
+        email: user.email,
         avatarSrc: user.avatarSrc,
       }
     : null;
 
   return (
-    <Flex
-      direction={isMobile ? 'column' : 'row'}
-      mih="100vh"
-      w="100%"
-      bg="light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-8))"
-    >
+    <div className={`dashboard-layout ${isMobile ? 'dashboard-layout--mobile' : ''}`}>
       {isMobile && (
         <>
-          <header
-            className={`header header--${viewport}`}
-            style={{ position: 'sticky', top: 0, zIndex: 100 }}
-          >
+          <header className={`header header--${viewport} dashboard-mobile-header`}>
             <div className="logo">
               <img src={logo} alt="Logo de Pedestal" />
               <a
@@ -79,11 +72,11 @@ function DashboardLayout() {
             title="PEDESTAL"
             position="right"
             size="80%"
-            padding={0}
             classNames={{
               content: 'pedestalDrawerContent',
               header: 'pedestalDrawerHeader',
               title: 'pedestalDrawerTitle',
+              body: 'dashboard-drawer-body',
             }}
           >
             <SideBar
@@ -98,31 +91,19 @@ function DashboardLayout() {
       )}
 
       {!isMobile && (
-        <Box
-          component="aside"
-          style={{ position: 'sticky', top: 0, height: '100vh', flexShrink: 0 }}
-        >
+        <aside className="dashboard-sidebar-aside">
           <SideBar
             items={sidebarItems}
             user={sideBarUser}
             onLogoutClick={handleLogout}
           />
-        </Box>
+        </aside>
       )}
 
-      <Box
-        component="main"
-        style={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: isMobile ? 'calc(100vh - 10vh)' : '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
+      <main className="dashboard-main">
         <Outlet context={{ setNavItems: setSidebarItems } satisfies LayoutNavOutletContext<SideBarSection>} />
-      </Box>
-    </Flex>
+      </main>
+    </div>
   );
 }
 

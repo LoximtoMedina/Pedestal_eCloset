@@ -32,7 +32,7 @@ function Home() {
   const viewport = useViewportType();
   const [sentMessage, setSentMessage] = useState(false);
 
-  const homeNavItems = useMemo<HeaderNavItem[]>(
+  const navItems = useMemo<HeaderNavItem[]>(
     () => [
       { key: 'offers', label: 'Ofertas', href: '#offers' },
       { key: 'about', label: 'Sobre Nosotros', href: '#about' },
@@ -41,7 +41,7 @@ function Home() {
     ],
     []
   );
-  useLayoutNavItems<HeaderNavItem>(homeNavItems);
+  useLayoutNavItems<HeaderNavItem>(navItems);
 
   const contactForm = useForm<ContactFormValues>({
     initialValues: {

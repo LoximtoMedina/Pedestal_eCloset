@@ -1,16 +1,16 @@
 /* ==========================================================================
-   1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
+1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
 import { Routes, Route, Navigate, useNavigate } from 'react-router';
-import { useAuth, getDashboardRoute } from '../context/authContext';
+import { useAuth, getDashboardRoute } from '../hooks/authHook';
 
 /* 
 ==========================================================================
-  2. LAYOUTS, GUARDAS DE RUTA Y VISTAS
+2. LAYOUTS, GUARDAS DE RUTA Y VISTAS
 ========================================================================== 
 */
-import PublicLayout from '../layouts/publicLayout';
-import DashboardLayout from '../layouts/dashboardLayout';
+import PublicLayout from '../layouts/publicLayout/publicLayout';
+import DashboardLayout from '../layouts/dashboardLayout/dashboardLayout';
 import ProtectedRoute from './protectedRoutes';
 
 // Ruta de Admin
@@ -48,31 +48,31 @@ import Stock from '../pages/inventory/stock/stock';
 import StockMovements from '../pages/inventory/stockMovements/stockMovements';
 
 // Ruta de Promotions
-import Coupons from '../pages/promotions/coupons/coupons'
-import Discounts from '../pages/promotions/discounts/discounts'
+import Coupons from '../pages/promotions/coupons/coupons';
+import Discounts from '../pages/promotions/discounts/discounts';
 
 // Ruta de Purchases
-import PurchaseOrders from '../pages/purchases/purchaseOrders/purchaseOrders'
-import Suppliers from '../pages/purchases/suppliers/suppliers'
+import PurchaseOrders from '../pages/purchases/purchaseOrders/purchaseOrders';
+import Suppliers from '../pages/purchases/suppliers/suppliers';
 
 // Ruta de Shop
 import Cart from '../pages/shop/cart/cart';
-import Catalog from '../pages/shop/catalog/catalog'; 
-import CheckOut from '../pages/shop/checkcout/checkout'
-import ProductDetail from '../pages/shop/productDetail/productDetail'
+import Catalog from '../pages/shop/catalog/catalog';
+import CheckOut from '../pages/shop/checkout/checkout';
+import ProductDetail from '../pages/shop/productDetail/productDetail';
 
 // Ruta de User
 import Profile from '../pages/user/profile/profile';
 import MyOrders from '../pages/user/myOrders/myOrders';
 
-
 /* ==========================================================================
-   3. ENRUTADOR PRINCIPAL DE LA APLICACIÓN
+3. ENRUTADOR PRINCIPAL DE LA APLICACIÓN
    ========================================================================== */
 function AppRoutes() {
-  const { isAuthenticated, user, loginMock } = useAuth();
+  const { isAuthenticated, user, login, register } = useAuth();
   const navigate = useNavigate();
-  const dashboardTarget = getDashboardRoute(user?.role);
+  // a qué panel va cada rol cuando entra a /dashboard
+  const dashboardTarget = getDashboardRoute(user?.roles?.[0], user?.initialRoute);
 
   return (
     <Routes>
@@ -85,9 +85,17 @@ function AppRoutes() {
           ) : (
             <Login
               onRegisterClick={() => navigate('/signup')}
-              onSubmit={({ email }) => {
-                loginMock({ identifier: email });
-                navigate('/');
+              onSubmit={(credentials) => {
+                // inicia sesión contra el backend con el correo y la contraseña del formulario
+                void login({
+                  identifier: credentials.email,
+                  password: credentials.password,
+                  rememberMe: credentials.rememberMe,
+                })
+                  .then(() => navigate('/'))
+                  .catch((error: unknown) =>
+                    console.error('No se pudo iniciar sesión:', error)
+                  );
               }}
             />
           )
@@ -103,13 +111,25 @@ function AppRoutes() {
             <SignUp
               onLoginClick={() => navigate('/login')}
               onSubmit={(data) => {
-                loginMock({
-                  correo: data.correo,
-                  nombreUsuario: data.nombreUsuario,
-                  primerNombre: data.primerNombre,
-                  primerApellido: data.primerApellido,
-                });
-                navigate('/');
+                // crea la cuenta en el backend y deja la sesión iniciada
+                void register({
+                  documentNumber: data.documentoIdentidad,
+                  phone: data.telefono,
+                  firstName: data.primerNombre,
+                  middleName: data.segundoNombre || null,
+                  firstSurname: data.primerApellido,
+                  secondSurname: data.segundoApellido || null,
+                  email: data.correo,
+                  username: data.nombreUsuario,
+                  city: data.ciudad,
+                  addressLine: data.direccion,
+                  password: data.contrasena,
+                  confirmPassword: data.confirmarContrasena,
+                })
+                  .then(() => navigate('/'))
+                  .catch((error: unknown) =>
+                    console.error('No se pudo registrar la cuenta:', error)
+                  );
               }}
             />
           )
@@ -123,10 +143,9 @@ function AppRoutes() {
 
         {/* Shop */}
         <Route path="/shop/catalog" element={<Catalog />} />
-        <Route path="/shop/catalog/product-detail" element={<ProductDetail />} />
+        <Route path="/shop/catalog/product-detail/:id" element={<ProductDetail />} />
       </Route>
 
-      
       <Route element={<ProtectedRoute />}>
         {/* Rutas que UTILIZAN el LAYOUT PÚBLICO y que NECESITAN una SESIÓN ACTIVA */}
         <Route element={<PublicLayout />}>
@@ -151,7 +170,7 @@ function AppRoutes() {
           <Route path="/admin/areas" element={<AreasAdmin />} />
           <Route path="/admin/roles" element={<RolesAdmin />} />
           <Route path="/admin/stores" element={<StoresAdmin />} />
-          
+
           {/* Dashboards */}
           <Route path="/dashboards/store" element={<StoreDashboard />} />
           <Route path="/dashboards/area" element={<AreaDashboard />} />
@@ -173,13 +192,10 @@ function AppRoutes() {
           {/* Purchases */}
           <Route path="/purchases/purchase-orders" element={<PurchaseOrders />} />
           <Route path="/purchases/suppliers" element={<Suppliers />} />
-
-
         </Route>
 
         {/* Rutas que NO UTILIZAN NINGUN LAYOUT y que NECESITAN una SESIÓN ACTIVA */}
         <Route path="/pos" element={<POS />} />
-        
       </Route>
 
       {/* RUTA COMODÍN: Redirección por defecto ante rutas inexistentes */}
