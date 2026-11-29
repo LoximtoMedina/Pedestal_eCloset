@@ -45,7 +45,7 @@ function PublicLayout() {
         user={
           user
             ? {
-                name: user.username || user.email,
+                name: `${user.firstName} ${user.firstSurname}`,
                 avatarSrc: user.avatarSrc,
               }
             : null

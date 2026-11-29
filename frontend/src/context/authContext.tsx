@@ -9,8 +9,10 @@ import {
   getCurrentSessionUser,
   getStoredAuthToken,
   loginUser,
+  registerUser,
   saveAuthToken,
   type LoginRequestPayload,
+  type RegisterRequestPayload,
   type SessionUserData,
 } from '../services/authService';
 import {
@@ -19,6 +21,8 @@ import {
   type SessionUser,
 } from './authContextInstance';
 
+// El hook useAuth y getDashboardRoute viven en hooks/authHook.ts para que este archivo
+// solo exporte el provider (si no, el recargado en caliente de Vite se queja).
 export type { AuthContextValue, SessionUser };
 
 interface AuthProviderProps {
@@ -114,6 +118,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
     []
   );
 
+  // registro de una cuenta nueva: guarda el token y deja la sesión iniciada
+  const register = useCallback(
+    async (payload: RegisterRequestPayload): Promise<SessionUser> => {
+      const authResponse = await registerUser(payload);
+      saveAuthToken(authResponse.token, true);
+      const mapped = mapSessionUser(authResponse.user);
+      setUser(mapped);
+      setIsAuthenticated(true);
+      return mapped;
+    },
+    []
+  );
+
   const logout = useCallback(() => {
     clearAuthToken();
     setUser(null);
@@ -136,6 +153,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         isLoadingSession,
         user,
         login,
+        register,
         logout,
         refreshSession,
         hasPermission,

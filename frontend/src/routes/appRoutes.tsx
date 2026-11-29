@@ -3,7 +3,6 @@
    ========================================================================== */
 import { Routes, Route, Navigate, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
-import { registerUser, saveAuthToken } from '../services/authService';
 
 /* 
 ==========================================================================
@@ -70,8 +69,9 @@ import MyOrders from '../pages/user/myOrders/myOrders';
 3. ENRUTADOR PRINCIPAL DE LA APLICACIÓN
    ========================================================================== */
 function AppRoutes() {
-  const { isAuthenticated, user, login, refreshSession } = useAuth();
+  const { isAuthenticated, user, login, register } = useAuth();
   const navigate = useNavigate();
+  // a qué panel va cada rol cuando entra a /dashboard
   const dashboardTarget = getDashboardRoute(user?.roles?.[0], user?.initialRoute);
 
   return (
@@ -85,9 +85,17 @@ function AppRoutes() {
           ) : (
             <Login
               onRegisterClick={() => navigate('/signup')}
-              onSubmit={async ({ email, password }) => {
-                await login({ identifier: email, password: password ?? '' });
-                navigate('/');
+              onSubmit={(credentials) => {
+                // inicia sesión contra el backend con el correo y la contraseña del formulario
+                void login({
+                  identifier: credentials.email,
+                  password: credentials.password,
+                  rememberMe: credentials.rememberMe,
+                })
+                  .then(() => navigate('/'))
+                  .catch((error: unknown) =>
+                    console.error('No se pudo iniciar sesión:', error)
+                  );
               }}
             />
           )
@@ -102,8 +110,9 @@ function AppRoutes() {
           ) : (
             <SignUp
               onLoginClick={() => navigate('/login')}
-              onSubmit={async (data) => {
-                const authResponse = await registerUser({
+              onSubmit={(data) => {
+                // crea la cuenta en el backend y deja la sesión iniciada
+                void register({
                   documentNumber: data.documentoIdentidad,
                   phone: data.telefono,
                   firstName: data.primerNombre,
@@ -116,10 +125,11 @@ function AppRoutes() {
                   addressLine: data.direccion,
                   password: data.contrasena,
                   confirmPassword: data.confirmarContrasena,
-                });
-                saveAuthToken(authResponse.token, true);
-                await refreshSession();
-                navigate('/');
+                })
+                  .then(() => navigate('/'))
+                  .catch((error: unknown) =>
+                    console.error('No se pudo registrar la cuenta:', error)
+                  );
               }}
             />
           )
@@ -133,7 +143,7 @@ function AppRoutes() {
 
         {/* Shop */}
         <Route path="/shop/catalog" element={<Catalog />} />
-        <Route path="/shop/catalog/product-detail" element={<ProductDetail />} />
+        <Route path="/shop/catalog/product-detail/:id" element={<ProductDetail />} />
       </Route>
 
       <Route element={<ProtectedRoute />}>

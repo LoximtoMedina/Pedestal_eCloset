@@ -31,7 +31,7 @@ function DashboardLayout() {
 
   const sideBarUser = user
     ? {
-        name: user.username || user.email || undefined,
+        name: `${user.firstName ?? ''} ${user.firstSurname ?? ''}`.trim() || undefined,
         email: user.email,
         avatarSrc: user.avatarSrc,
       }
