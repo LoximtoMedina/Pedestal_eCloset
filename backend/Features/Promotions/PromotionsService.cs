@@ -51,7 +51,7 @@ public sealed class PromotionsService
             .OrderByDescending(d => d.Id)
             .ToListAsync(ct);
 
-        return PromotionServiceResult<List<DiscountDto>>.Ok(entities.Select(MapDiscount).ToList());
+        return PromotionServiceResult<List<DiscountDto>>.Ok(entities.Select(d => MapDiscount(d, d.DiscountTargets)).ToList());
     }
 
     // Devuelve un descuento por id, esté activo o no (así se puede editar o reactivar).
@@ -65,7 +65,7 @@ public sealed class PromotionsService
         if (entity is null)
             return PromotionServiceResult<DiscountDto>.Fail(404, "No encontrado", $"No existe un descuento con id {id}.");
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity));
+        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets));
     }
 
     // Crea un descuento y sus objetivos en una sola escritura atómica.
@@ -98,7 +98,7 @@ public sealed class PromotionsService
         _db.Discounts.Add(entity);
         await _db.SaveChangesAsync(ct);
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity), StatusCodes.Status201Created);
+        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, entity.DiscountTargets), StatusCodes.Status201Created);
     }
 
     // Actualiza el descuento y reemplaza por completo su lista de objetivos.
@@ -121,13 +121,16 @@ public sealed class PromotionsService
         entity.Percentage = dto.Percentage;
         entity.Active = dto.Active;
 
-        // La FK de DiscountTarget es obligatoria, así que al vaciar la colección EF elimina los hijos anteriores.
-        entity.DiscountTargets.Clear();
+        // La FK de DiscountTarget es obligatoria y el modelo no usa borrado en cascada,
+        // así que los objetivos anteriores se marcan para eliminar explícitamente.
+        _db.DiscountTargets.RemoveRange(entity.DiscountTargets);
 
+        // Se agregan los nuevos objetivos; todos apuntan al descuento ya existente.
         foreach (var target in dto.Targets)
         {
-            entity.DiscountTargets.Add(new DiscountTarget
+            _db.DiscountTargets.Add(new DiscountTarget
             {
+                DiscountId = entity.Id,
                 ClotheId = target.ClotheId,
                 ClotheTypeId = target.ClotheTypeId
             });
@@ -135,7 +138,13 @@ public sealed class PromotionsService
 
         await _db.SaveChangesAsync(ct);
 
-        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity));
+        // Se relee el estado persistido para devolver exactamente lo que quedó guardado.
+        var targets = await _db.DiscountTargets
+            .AsNoTracking()
+            .Where(t => t.DiscountId == entity.Id)
+            .ToListAsync(ct);
+
+        return PromotionServiceResult<DiscountDto>.Ok(MapDiscount(entity, targets));
     }
 
     // Borrado lógico: el descuento sigue existiendo para el histórico de facturas que lo aplicaron.
@@ -545,8 +554,8 @@ public sealed class PromotionsService
     // Tipo de descuento normalizado a 'P' o 'A'.
     private static string NormalizeKind(string kind) => kind.Trim().ToUpperInvariant();
 
-    // Traduce la entidad de descuento a su DTO de salida.
-    private static DiscountDto MapDiscount(Discount discount) => new()
+    // Traduce la entidad de descuento y sus objetivos a su DTO de salida.
+    private static DiscountDto MapDiscount(Discount discount, IEnumerable<DiscountTarget> discountTargets) => new()
     {
         Id = discount.Id,
         Name = discount.Name,
@@ -554,7 +563,7 @@ public sealed class PromotionsService
         EndDate = DateOnly.FromDateTime(discount.FinishDate),
         Percentage = discount.Percentage,
         Active = discount.Active,
-        Targets = discount.DiscountTargets
+        Targets = discountTargets
             .OrderBy(t => t.Id)
             .Select(t => new DiscountTargetDto
             {
