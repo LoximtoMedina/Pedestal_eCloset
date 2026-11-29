@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Pedestal.Api.Data;
+using Pedestal.Api.Data.Entities;
 
 namespace Pedestal.Api.Rules;
 
@@ -33,17 +34,24 @@ public sealed class CouponValidator
     /// Valida el cupón para un monto de compra y un método de pago opcional.
     /// Devuelve el descuento calculado o el motivo del rechazo.
     /// </summary>
+    /// <param name="lockCoupon">
+    /// true cuando la validación corre dentro de la transacción de una venta (Pos):
+    /// bloquea la fila del cupón para que dos cajas no lean el mismo conteo de usos.
+    /// </param>
     public async Task<CouponValidation> ValidateAsync(
         string code,
         decimal purchaseAmount,
         int? paymentMethodId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool lockCoupon = false)
     {
         var normalizedCode = NormalizeCode(code);
 
-        var coupon = await _db.Coupons
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Code == normalizedCode, ct);
+        var coupon = lockCoupon
+            ? await LockCouponAsync(normalizedCode, ct)
+            : await _db.Coupons
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Code == normalizedCode, ct);
 
         if (coupon is null || !coupon.Active)
             return Invalid(normalizedCode, null, "El cupón no existe o no está activo.");
@@ -112,6 +120,20 @@ public sealed class CouponValidator
             decimal.Round(purchaseAmount - discountAmount, 2, MidpointRounding.AwayFromZero),
             null);
     }
+
+    /// <summary>
+    /// Lee el cupón con UPDLOCK + HOLDLOCK dentro de la transacción del llamador: la
+    /// segunda venta del mismo cupón espera al commit de la primera, así el conteo de
+    /// vw_CouponUsage ya incluye su uso y MaxUses no se puede exceder.
+    /// </summary>
+    private Task<Coupon?> LockCouponAsync(string normalizedCode, CancellationToken ct) =>
+        _db.Coupons
+            .FromSql($@"SELECT Id, Name, Code, DiscountKind, Percentage, Amount, StartDate, FinishDate,
+                                           MaxUses, MinPurchaseAmount, RegistrationDate, Active
+                                    FROM dbo.Coupons WITH (UPDLOCK, HOLDLOCK)
+                                    WHERE Code = {normalizedCode}")
+            .AsNoTracking()
+            .FirstOrDefaultAsync(ct);
 
     /// <summary>Respuesta estándar de cupón no aplicable (sin error HTTP).</summary>
     private static CouponValidation Invalid(string code, int? couponId, string reason) =>

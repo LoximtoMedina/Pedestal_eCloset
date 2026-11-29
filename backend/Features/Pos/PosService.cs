@@ -470,7 +470,8 @@ public sealed class PosService
                     dto.CouponCode,
                     subTotal - discountTotal,
                     paymentMethodId,
-                    ct);
+                    ct,
+                    lockCoupon: true);
 
                 if (!couponValidation.IsValid)
                     return ServiceResult<ReceiptDto>.Fail(409, "Cupón no aplicable", couponValidation.Reason!);
@@ -546,19 +547,18 @@ public sealed class PosService
 
             foreach (var d in finalDetails)
             {
-                // El descuento de la línea incluye la parte proporcional del cupón, para
-                // que SubTotal - DiscountAmount + TaxAmount cuadre con el total del detalle.
-                var lineDiscount = d.LineDisc + d.LineCoupon;
-
+                // El cupón no se mezcla con el descuento de la línea: así el detalle no lo
+                // cuenta dos veces, porque vive en Bill.CouponTotal y Bill_has_Coupons.
                 _db.BillDetails.Add(new BillDetail
                 {
                     BillId = bill.Id,
                     ClotheVariantId = d.VariantId,
                     Quantity = d.Qty,
                     UnitPrice = d.UnitPrice,
-                    DiscountAmount = lineDiscount,
+                    DiscountAmount = d.LineDisc,
                     TaxAmount = d.LineTax,
                     SubTotal = d.LineSub,
+                    // El total de la línea sí queda neto del cupón y con el IVA recalculado.
                     Total = d.LineTot
                 });
 
@@ -570,7 +570,7 @@ public sealed class PosService
                     Quantity = d.Qty,
                     UnitPrice = d.UnitPrice,
                     SubTotal = d.LineSub,
-                    DiscountAmount = lineDiscount,
+                    DiscountAmount = d.LineDisc,
                     TaxAmount = d.LineTax,
                     Total = d.LineTot
                 });
