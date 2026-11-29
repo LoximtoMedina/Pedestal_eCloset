@@ -416,7 +416,7 @@ END
 GO
 
 -- Clothe: modelo de prenda (ej. "Camisa Oxford"). El stock NO se guarda aquí sino en sus variantes.
--- ImageFileId: id del archivo en SharePoint (la imagen NO se guarda en la BD; la API 1 la pide a SharePoint).
+-- ImageFileId: URL pública (o publicId) de la imagen en Cloudinary (la imagen NO se guarda en la BD).
 IF OBJECT_ID(N'dbo.Clothe', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.Clothe (
@@ -426,7 +426,7 @@ BEGIN
         Brand             NVARCHAR(45) NULL,                                                  -- Marca
         Description       NVARCHAR(500) NULL,                                                 -- Descripción
         BasePrice         DECIMAL(18,2) NOT NULL,                                             -- Precio base de venta
-        ImageFileId       NVARCHAR(200) NULL,                                                 -- Id del archivo en SharePoint (no se guarda la imagen)
+        ImageFileId       NVARCHAR(200) NULL,                                                 -- URL pública en Cloudinary (no se guarda la imagen)
         RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_Clothe_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
         UpdatedAt         DATETIME2 NULL,                                                     -- Fecha de última modificación (la llena el backend)
         Active            BIT NOT NULL CONSTRAINT DF_Clothe_Active DEFAULT 1,                 -- Borrado lógico: 1 = activo, 0 = inactivo
@@ -1068,7 +1068,7 @@ BEGIN
         ClotheType_Id     INT NOT NULL,                                                       -- Tipo de prenda → FK a ClotheType.Id
         Name              NVARCHAR(60) NOT NULL,                                              -- Nombre de la prenda
         Origin            NVARCHAR(9) NOT NULL,                                               -- PURCHASED / UPLOADED
-        ImageFileId       NVARCHAR(200) NULL,                                                 -- Id del archivo en SharePoint
+        ImageFileId       NVARCHAR(200) NULL,                                                 -- URL pública en Cloudinary
         RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_UserClothes_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
         Active            BIT NOT NULL CONSTRAINT DF_UserClothes_Active DEFAULT 1,            -- Borrado lógico: 1 = activo, 0 = inactivo
         CONSTRAINT PK_UserClothes PRIMARY KEY (Id),
@@ -1415,8 +1415,8 @@ GO
 -- =============================
 
 -- Datos de PRUEBA: catálogos con 15 registros o más y tablas de transacciones con 30 registros o más.
--- Cada bloque se ejecuta solo si su tabla está vacía. Las contraseñas (PasswordHash) y los ids de SharePoint
--- (ImageFileId) son valores de muestra: no son hashes reales ni archivos reales.
+-- Cada bloque se ejecuta solo si su tabla está vacía. Las contraseñas (PasswordHash) y las URLs
+-- de Cloudinary (ImageFileId) son valores de muestra: no son hashes reales ni archivos reales.
 -- Role se mantiene en 6 filas porque son roles genéricos por nivel del organigrama.
 
 -- Gestión de entidades

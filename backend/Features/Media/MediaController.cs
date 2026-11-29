@@ -56,4 +56,24 @@ public sealed class MediaController : ControllerBase
         return StatusCode(StatusCodes.Status201Created,
             new UploadImageResponseDto(stored.FileId, stored.Url));
     }
+
+    /// <summary>
+    /// Elimina una imagen del almacenamiento configurado. Es idempotente:
+    /// responde 204 aunque el publicId ya no exista.
+    /// </summary>
+    [HttpDelete("images")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> DeleteImage([FromQuery] string publicId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(publicId))
+            return Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "publicId requerido",
+                detail: "Indica en el query string el publicId de la imagen a eliminar (por ejemplo 'pedestal/mi-imagen').");
+
+        await _imageStorage.DeleteAsync(publicId, ct);
+
+        return NoContent();
+    }
 }

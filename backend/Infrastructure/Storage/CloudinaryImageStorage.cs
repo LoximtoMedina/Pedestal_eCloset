@@ -57,8 +57,9 @@ public sealed class CloudinaryImageStorage : IImageStorage
             return;
 
         var cloudinary = await GetClientAsync(ct);
+        // Invalidate = true purga la copia del CDN; sin esto la URL sigue sirviendo desde caché.
         var result = await cloudinary.DestroyAsync(
-            new DeletionParams(fileId) { ResourceType = ResourceType.Image });
+            new DeletionParams(fileId) { ResourceType = ResourceType.Image, Invalidate = true });
 
         if (result.Result is not ("ok" or "not found"))
             _logger.LogWarning("Cloudinary no pudo borrar {PublicId}: {Result}", fileId, result.Result);
