@@ -1,37 +1,30 @@
 ﻿using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Data.Entities;
 using Pedestal.Api.Features.Pos.Dtos;
+using Pedestal.Api.Rules;
 
 namespace Pedestal.Api.Features.Pos;
-
-public sealed record PosServiceResult<T>(
-    bool IsSuccess,
-    int StatusCode,
-    string? ErrorTitle,
-    string? ErrorDetail,
-    T? Data = default)
-{
-    public static PosServiceResult<T> Ok(T data, int statusCode = 200) => new(true, statusCode, null, null, data);
-    public static PosServiceResult<T> Fail(int statusCode, string title, string detail) => new(false, statusCode, title, detail);
-}
 
 public sealed class PosService
 {
     private readonly PedestalDbContext _db;
+    private readonly CouponValidator _couponValidator;
 
-    public PosService(PedestalDbContext db)
+    public PosService(PedestalDbContext db, CouponValidator couponValidator)
     {
         _db = db;
+        _couponValidator = couponValidator;
     }
 
-    public async Task<PosServiceResult<List<CashRegisterDto>>> GetRegistersAsync(
+    public async Task<ServiceResult<List<CashRegisterDto>>> GetRegistersAsync(
         ClaimsPrincipal user, int? requestedStoreId, CancellationToken ct = default)
     {
         var storeScope = ResolveStoreScope(user, requestedStoreId);
         if (!storeScope.IsAllowed)
-            return PosServiceResult<List<CashRegisterDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
+            return ServiceResult<List<CashRegisterDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
 
         var query = _db.CashRegisters.AsNoTracking().Where(r => r.Active);
         if (storeScope.StoreId.HasValue)
@@ -49,23 +42,23 @@ public sealed class PosService
             })
             .ToListAsync(ct);
 
-        return PosServiceResult<List<CashRegisterDto>>.Ok(items);
+        return ServiceResult<List<CashRegisterDto>>.Ok(items);
     }
 
-    public async Task<PosServiceResult<CashRegisterDto>> CreateRegisterAsync(
+    public async Task<ServiceResult<CashRegisterDto>> CreateRegisterAsync(
         ClaimsPrincipal user, CashRegisterUpsertDto dto, int? requestedStoreId, CancellationToken ct = default)
     {
         if (!IsSupervisorOrHigher(user))
-            return PosServiceResult<CashRegisterDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede crear cajas.");
+            return ServiceResult<CashRegisterDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede crear cajas.");
 
         var storeScope = ResolveStoreScope(user, requestedStoreId);
         if (!storeScope.IsAllowed || !storeScope.StoreId.HasValue)
-            return PosServiceResult<CashRegisterDto>.Fail(400, "Tienda requerida", "No se pudo determinar la tienda para la caja.");
+            return ServiceResult<CashRegisterDto>.Fail(400, "Tienda requerida", "No se pudo determinar la tienda para la caja.");
 
         var nameNorm = dto.Name.Trim();
         var duplicate = await _db.CashRegisters.AnyAsync(r => r.StoreId == storeScope.StoreId.Value && r.Name == nameNorm, ct);
         if (duplicate)
-            return PosServiceResult<CashRegisterDto>.Fail(409, "Caja duplicada", "Ya existe una caja con ese nombre en la tienda.");
+            return ServiceResult<CashRegisterDto>.Fail(409, "Caja duplicada", "Ya existe una caja con ese nombre en la tienda.");
 
         var register = new CashRegister
         {
@@ -79,7 +72,7 @@ public sealed class PosService
         _db.CashRegisters.Add(register);
         await _db.SaveChangesAsync(ct);
 
-        return PosServiceResult<CashRegisterDto>.Ok(new CashRegisterDto
+        return ServiceResult<CashRegisterDto>.Ok(new CashRegisterDto
         {
             Id = register.Id,
             StoreId = register.StoreId,
@@ -89,25 +82,25 @@ public sealed class PosService
         }, StatusCodes.Status201Created);
     }
 
-    public async Task<PosServiceResult<CashRegisterDto>> UpdateRegisterAsync(
+    public async Task<ServiceResult<CashRegisterDto>> UpdateRegisterAsync(
         ClaimsPrincipal user, int registerId, CashRegisterUpsertDto dto, CancellationToken ct = default)
     {
         if (!IsSupervisorOrHigher(user))
-            return PosServiceResult<CashRegisterDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede editar cajas.");
+            return ServiceResult<CashRegisterDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede editar cajas.");
 
         var register = await _db.CashRegisters.FirstOrDefaultAsync(r => r.Id == registerId, ct);
         if (register is null)
-            return PosServiceResult<CashRegisterDto>.Fail(404, "Caja no encontrada", "No existe la caja especificada.");
+            return ServiceResult<CashRegisterDto>.Fail(404, "Caja no encontrada", "No existe la caja especificada.");
 
         if (!HasStoreAccess(user, register.StoreId))
-            return PosServiceResult<CashRegisterDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda de esta caja.");
+            return ServiceResult<CashRegisterDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda de esta caja.");
 
         register.Name = dto.Name.Trim();
         register.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         register.Active = dto.Active;
         await _db.SaveChangesAsync(ct);
 
-        return PosServiceResult<CashRegisterDto>.Ok(new CashRegisterDto
+        return ServiceResult<CashRegisterDto>.Ok(new CashRegisterDto
         {
             Id = register.Id,
             StoreId = register.StoreId,
@@ -117,26 +110,26 @@ public sealed class PosService
         });
     }
 
-    public async Task<PosServiceResult<ShiftSummaryDto>> OpenShiftAsync(
+    public async Task<ServiceResult<ShiftSummaryDto>> OpenShiftAsync(
         ClaimsPrincipal user, OpenShiftDto dto, CancellationToken ct = default)
     {
         var employeeId = GetClaimInt(user, "employeeId");
         if (!employeeId.HasValue)
-            return PosServiceResult<ShiftSummaryDto>.Fail(403, "Empleado requerido", "La sesión no tiene un empleado asociado.");
+            return ServiceResult<ShiftSummaryDto>.Fail(403, "Empleado requerido", "La sesión no tiene un empleado asociado.");
 
         var register = await _db.CashRegisters.FirstOrDefaultAsync(r => r.Id == dto.CashRegisterId && r.Active, ct);
         if (register is null)
-            return PosServiceResult<ShiftSummaryDto>.Fail(404, "Caja no encontrada", "La caja no existe o está inactiva.");
+            return ServiceResult<ShiftSummaryDto>.Fail(404, "Caja no encontrada", "La caja no existe o está inactiva.");
 
         if (!HasStoreAccess(user, register.StoreId))
-            return PosServiceResult<ShiftSummaryDto>.Fail(403, "Fuera de alcance", "La caja pertenece a otra tienda.");
+            return ServiceResult<ShiftSummaryDto>.Fail(403, "Fuera de alcance", "La caja pertenece a otra tienda.");
 
         var existingOpen = await _db.CashShifts.AnyAsync(s =>
             s.Status == "OPEN" &&
             (s.EmployeeId == employeeId.Value || s.CashRegisterId == register.Id), ct);
 
         if (existingOpen)
-            return PosServiceResult<ShiftSummaryDto>.Fail(409, "Turno abierto existente", "El empleado o la caja ya tienen un turno OPEN.");
+            return ServiceResult<ShiftSummaryDto>.Fail(409, "Turno abierto existente", "El empleado o la caja ya tienen un turno OPEN.");
 
         var shift = new CashShift
         {
@@ -153,19 +146,19 @@ public sealed class PosService
         return await GetShiftSummaryAsync(shift.Id, ct);
     }
 
-    public async Task<PosServiceResult<ShiftSummaryDto>> CloseShiftAsync(
+    public async Task<ServiceResult<ShiftSummaryDto>> CloseShiftAsync(
         ClaimsPrincipal user, int shiftId, CloseShiftDto dto, CancellationToken ct = default)
     {
         var shift = await _db.CashShifts.FirstOrDefaultAsync(s => s.Id == shiftId, ct);
         if (shift is null)
-            return PosServiceResult<ShiftSummaryDto>.Fail(404, "Turno no encontrado", "No existe el turno indicado.");
+            return ServiceResult<ShiftSummaryDto>.Fail(404, "Turno no encontrado", "No existe el turno indicado.");
 
         var register = await _db.CashRegisters.FirstOrDefaultAsync(r => r.Id == shift.CashRegisterId, ct);
         if (register is null || !HasStoreAccess(user, register.StoreId))
-            return PosServiceResult<ShiftSummaryDto>.Fail(403, "Fuera de alcance", "No tienes acceso a este turno.");
+            return ServiceResult<ShiftSummaryDto>.Fail(403, "Fuera de alcance", "No tienes acceso a este turno.");
 
         if (!string.Equals(shift.Status, "OPEN", StringComparison.OrdinalIgnoreCase))
-            return PosServiceResult<ShiftSummaryDto>.Fail(409, "Estado inválido", "Solo se puede cerrar un turno en estado OPEN.");
+            return ServiceResult<ShiftSummaryDto>.Fail(409, "Estado inválido", "Solo se puede cerrar un turno en estado OPEN.");
 
         shift.ClosingAmount = dto.ClosingAmount;
         shift.ClosedAt = DateTime.UtcNow;
@@ -176,12 +169,12 @@ public sealed class PosService
         return await GetShiftSummaryAsync(shift.Id, ct);
     }
 
-    public async Task<PosServiceResult<ShiftSummaryDto?>> GetCurrentShiftAsync(
+    public async Task<ServiceResult<ShiftSummaryDto?>> GetCurrentShiftAsync(
         ClaimsPrincipal user, CancellationToken ct = default)
     {
         var employeeId = GetClaimInt(user, "employeeId");
         if (!employeeId.HasValue)
-            return PosServiceResult<ShiftSummaryDto?>.Fail(403, "Empleado requerido", "La sesión no tiene un empleado asociado.");
+            return ServiceResult<ShiftSummaryDto?>.Fail(403, "Empleado requerido", "La sesión no tiene un empleado asociado.");
 
         var shift = await _db.CashShifts
             .AsNoTracking()
@@ -190,23 +183,23 @@ public sealed class PosService
             .FirstOrDefaultAsync(ct);
 
         if (shift is null)
-            return PosServiceResult<ShiftSummaryDto?>.Ok(null);
+            return ServiceResult<ShiftSummaryDto?>.Ok(null);
 
         var summary = await GetShiftSummaryAsync(shift.Id, ct);
         return summary.IsSuccess
-            ? PosServiceResult<ShiftSummaryDto?>.Ok(summary.Data)
-            : PosServiceResult<ShiftSummaryDto?>.Fail(summary.StatusCode, summary.ErrorTitle!, summary.ErrorDetail!);
+            ? ServiceResult<ShiftSummaryDto?>.Ok(summary.Data)
+            : ServiceResult<ShiftSummaryDto?>.Fail(summary.StatusCode, summary.ErrorTitle!, summary.ErrorDetail!);
     }
 
-    public async Task<PosServiceResult<List<ShiftSummaryDto>>> GetShiftsHistoryAsync(
+    public async Task<ServiceResult<List<ShiftSummaryDto>>> GetShiftsHistoryAsync(
         ClaimsPrincipal user, int? requestedStoreId, CancellationToken ct = default)
     {
         if (!IsSupervisorOrHigher(user))
-            return PosServiceResult<List<ShiftSummaryDto>>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede ver el historial de turnos.");
+            return ServiceResult<List<ShiftSummaryDto>>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede ver el historial de turnos.");
 
         var storeScope = ResolveStoreScope(user, requestedStoreId);
         if (!storeScope.IsAllowed)
-            return PosServiceResult<List<ShiftSummaryDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
+            return ServiceResult<List<ShiftSummaryDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
 
         var query = _db.VwCashShiftSummaries.AsNoTracking();
         if (storeScope.StoreId.HasValue)
@@ -215,15 +208,15 @@ public sealed class PosService
         var rows = await query.OrderByDescending(v => v.CashShiftId).Take(100).ToListAsync(ct);
 
         var list = rows.Select(MapShiftSummary).ToList();
-        return PosServiceResult<List<ShiftSummaryDto>>.Ok(list);
+        return ServiceResult<List<ShiftSummaryDto>>.Ok(list);
     }
 
-    public async Task<PosServiceResult<List<PosProductDto>>> SearchProductsAsync(
+    public async Task<ServiceResult<List<PosProductDto>>> SearchProductsAsync(
         ClaimsPrincipal user, string? queryText, int? requestedStoreId, CancellationToken ct = default)
     {
         var storeScope = ResolveStoreScope(user, requestedStoreId);
         if (!storeScope.IsAllowed || !storeScope.StoreId.HasValue)
-            return PosServiceResult<List<PosProductDto>>.Fail(400, "Tienda requerida", "No se pudo determinar la tienda.");
+            return ServiceResult<List<PosProductDto>>.Fail(400, "Tienda requerida", "No se pudo determinar la tienda.");
 
         var term = (queryText ?? string.Empty).Trim().ToLowerInvariant();
 
@@ -257,10 +250,10 @@ public sealed class PosService
             })
             .ToList();
 
-        return PosServiceResult<List<PosProductDto>>.Ok(results);
+        return ServiceResult<List<PosProductDto>>.Ok(results);
     }
 
-    public async Task<PosServiceResult<List<CustomerSearchResultDto>>> SearchCustomersAsync(
+    public async Task<ServiceResult<List<CustomerSearchResultDto>>> SearchCustomersAsync(
         string? queryText, CancellationToken ct = default)
     {
         var term = (queryText ?? string.Empty).Trim().ToLowerInvariant();
@@ -291,16 +284,16 @@ public sealed class PosService
             })
             .ToList();
 
-        return PosServiceResult<List<CustomerSearchResultDto>>.Ok(list);
+        return ServiceResult<List<CustomerSearchResultDto>>.Ok(list);
     }
 
-    public async Task<PosServiceResult<CustomerSearchResultDto>> CreateQuickCustomerAsync(
+    public async Task<ServiceResult<CustomerSearchResultDto>> CreateQuickCustomerAsync(
         QuickCustomerCreateDto dto, CancellationToken ct = default)
     {
         var doc = dto.DocumentId.Trim();
         var exists = await _db.People.AnyAsync(p => p.DocumentId == doc && p.Active, ct);
         if (exists)
-            return PosServiceResult<CustomerSearchResultDto>.Fail(409, "Documento duplicado", "Ya existe una persona activa con ese documento.");
+            return ServiceResult<CustomerSearchResultDto>.Fail(409, "Documento duplicado", "Ya existe una persona activa con ese documento.");
 
         var now = DateTime.UtcNow;
         var person = new Person
@@ -341,7 +334,7 @@ public sealed class PosService
             throw;
         }
 
-        return PosServiceResult<CustomerSearchResultDto>.Ok(new CustomerSearchResultDto
+        return ServiceResult<CustomerSearchResultDto>.Ok(new CustomerSearchResultDto
         {
             PersonId = person.Id,
             DocumentId = person.DocumentId,
@@ -351,42 +344,42 @@ public sealed class PosService
         }, StatusCodes.Status201Created);
     }
 
-    public async Task<PosServiceResult<ReceiptDto>> CreateBillAsync(
+    public async Task<ServiceResult<ReceiptDto>> CreateBillAsync(
         ClaimsPrincipal user, PosSaleRequestDto dto, CancellationToken ct = default)
     {
         var employeeId = GetClaimInt(user, "employeeId");
         if (!employeeId.HasValue)
-            return PosServiceResult<ReceiptDto>.Fail(403, "Empleado requerido", "Solo un empleado en sesión puede registrar ventas POS.");
+            return ServiceResult<ReceiptDto>.Fail(403, "Empleado requerido", "Solo un empleado en sesión puede registrar ventas POS.");
 
         var openShift = await _db.CashShifts
             .FirstOrDefaultAsync(s => s.EmployeeId == employeeId.Value && s.Status == "OPEN", ct);
 
         if (openShift is null)
-            return PosServiceResult<ReceiptDto>.Fail(409, "Turno cerrado", "Debe abrir un turno de caja antes de registrar una venta.");
+            return ServiceResult<ReceiptDto>.Fail(409, "Turno cerrado", "Debe abrir un turno de caja antes de registrar una venta.");
 
         var register = await _db.CashRegisters
             .FirstOrDefaultAsync(r => r.Id == openShift.CashRegisterId && r.Active, ct);
 
         if (register is null)
-            return PosServiceResult<ReceiptDto>.Fail(404, "Caja no encontrada", "No se encontró la caja del turno.");
+            return ServiceResult<ReceiptDto>.Fail(404, "Caja no encontrada", "No se encontró la caja del turno.");
 
         var storeId = register.StoreId;
         if (!HasStoreAccess(user, storeId))
-            return PosServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda del turno.");
+            return ServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda del turno.");
 
         int customerPersonId;
         if (dto.PersonId.HasValue)
         {
             var personExists = await _db.People.AnyAsync(p => p.Id == dto.PersonId.Value && p.Active, ct);
             if (!personExists)
-                return PosServiceResult<ReceiptDto>.Fail(404, "Cliente no encontrado", "El cliente indicado no existe.");
+                return ServiceResult<ReceiptDto>.Fail(404, "Cliente no encontrado", "El cliente indicado no existe.");
             customerPersonId = dto.PersonId.Value;
         }
         else
         {
             var fallbackPersonId = await _db.People.Where(p => p.Active).Select(p => p.Id).FirstOrDefaultAsync(ct);
             if (fallbackPersonId == 0)
-                return PosServiceResult<ReceiptDto>.Fail(400, "Cliente requerido", "Debe indicar un cliente válido (PersonId).");
+                return ServiceResult<ReceiptDto>.Fail(400, "Cliente requerido", "Debe indicar un cliente válido (PersonId).");
             customerPersonId = fallbackPersonId;
         }
 
@@ -405,7 +398,7 @@ public sealed class PosService
             decimal discountTotal = 0m;
             decimal taxTotal = 0m;
             var receiptLines = new List<ReceiptLineDto>();
-            var pendingDetails = new List<(int VariantId, int Qty, decimal UnitPrice, decimal LineSub, decimal LineDisc, decimal LineTax, decimal LineTot, string Sku, string ClotheName)>();
+            var pendingDetails = new List<(int VariantId, int Qty, decimal UnitPrice, decimal LineSub, decimal LineDisc, string Sku, string ClotheName)>();
 
             foreach (var line in dto.Lines)
             {
@@ -414,7 +407,7 @@ public sealed class PosService
                     .FirstOrDefaultAsync(v => v.Id == line.ClotheVariantId && v.Active, ct);
 
                 if (variant is null || variant.Clothe is null)
-                    return PosServiceResult<ReceiptDto>.Fail(404, "Variante no encontrada", $"La variante {line.ClotheVariantId} no existe.");
+                    return ServiceResult<ReceiptDto>.Fail(404, "Variante no encontrada", $"La variante {line.ClotheVariantId} no existe.");
 
                 var cubicles = await _db.ClothesInCubicles
                     .Include(cic => cic.Cubicle)
@@ -429,7 +422,7 @@ public sealed class PosService
 
                 var available = cubicles.Sum(c => c.Quantity);
                 if (available < line.Quantity)
-                    return PosServiceResult<ReceiptDto>.Fail(409, "Stock insuficiente", $"Stock insuficiente para SKU {variant.Sku} en la tienda.");
+                    return ServiceResult<ReceiptDto>.Fail(409, "Stock insuficiente", $"Stock insuficiente para SKU {variant.Sku} en la tienda.");
 
                 var remaining = line.Quantity;
                 foreach (var cub in cubicles)
@@ -456,23 +449,66 @@ public sealed class PosService
                 var unitPrice = variant.PriceOverride ?? variant.Clothe.BasePrice;
                 var lineSub = Math.Round(unitPrice * line.Quantity, 2);
                 var lineDisc = 0m;
-                var lineTax = Math.Round((lineSub - lineDisc) * taxRate, 2);
-                var lineTot = Math.Round(lineSub - lineDisc + lineTax, 2);
 
                 subTotal += lineSub;
                 discountTotal += lineDisc;
-                taxTotal += lineTax;
 
-                pendingDetails.Add((variant.Id, line.Quantity, unitPrice, lineSub, lineDisc, lineTax, lineTot, variant.Sku, variant.Clothe.Name));
+                // El IVA no se calcula aquí: el cupón reduce la base imponible, así que
+                // primero se valida el cupón y después se aplica el impuesto por línea.
+                pendingDetails.Add((variant.Id, line.Quantity, unitPrice, lineSub, lineDisc, variant.Sku, variant.Clothe.Name));
             }
 
+            // Cupón: se valida con la regla compartida (Rules/CouponValidator) antes de
+            // cerrar el total; el método de pago del primer pago dice si aplica.
+            CouponValidation? couponValidation = null;
             var couponTotal = 0m;
+
+            if (!string.IsNullOrWhiteSpace(dto.CouponCode))
+            {
+                var paymentMethodId = dto.Payments.Count > 0 ? dto.Payments[0].PaymentMethodId : (int?)null;
+                couponValidation = await _couponValidator.ValidateAsync(
+                    dto.CouponCode,
+                    subTotal - discountTotal,
+                    paymentMethodId,
+                    ct);
+
+                if (!couponValidation.IsValid)
+                    return ServiceResult<ReceiptDto>.Fail(409, "Cupón no aplicable", couponValidation.Reason!);
+
+                couponTotal = couponValidation.DiscountAmount;
+            }
+
+            // El cupón reduce la base imponible: se reparte entre las líneas y el IVA se
+            // calcula sobre el monto ya descontado, no se resta después del impuesto.
+            var finalDetails = new List<(int VariantId, int Qty, decimal UnitPrice, decimal LineSub, decimal LineDisc, decimal LineCoupon, decimal LineTax, decimal LineTot, string Sku, string ClotheName)>();
+            var couponPending = couponTotal;
+
+            for (var i = 0; i < pendingDetails.Count; i++)
+            {
+                var d = pendingDetails[i];
+                var isLastLine = i == pendingDetails.Count - 1;
+
+                // Reparto proporcional al subtotal de cada línea; la última absorbe el redondeo.
+                var lineCoupon = isLastLine || subTotal == 0m
+                    ? couponPending
+                    : Math.Round(couponTotal * d.LineSub / subTotal, 2);
+
+                couponPending -= lineCoupon;
+
+                var lineTax = Math.Round((d.LineSub - d.LineDisc - lineCoupon) * taxRate, 2);
+                var lineTot = Math.Round(d.LineSub - d.LineDisc - lineCoupon + lineTax, 2);
+
+                taxTotal += lineTax;
+
+                finalDetails.Add((d.VariantId, d.Qty, d.UnitPrice, d.LineSub, d.LineDisc, lineCoupon, lineTax, lineTot, d.Sku, d.ClotheName));
+            }
+
             var shippingTotal = 0m;
             var total = Math.Round(subTotal - discountTotal - couponTotal + taxTotal + shippingTotal, 2);
             var paidSum = Math.Round(dto.Payments.Sum(p => p.Amount), 2);
 
             if (paidSum != total)
-                return PosServiceResult<ReceiptDto>.Fail(409, "Pago inválido", $"La suma de pagos ({paidSum}) debe igualar el total de la factura ({total}).");
+                return ServiceResult<ReceiptDto>.Fail(409, "Pago inválido", $"La suma de pagos ({paidSum}) debe igualar el total de la factura ({total}).");
 
             var billCode = $"POS-{storeId}-{now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
             var bill = new Bill
@@ -497,16 +533,33 @@ public sealed class PosService
             _db.Bills.Add(bill);
             await _db.SaveChangesAsync(ct);
 
-            foreach (var d in pendingDetails)
+            // Cupón aplicado: se guarda en la tabla puente con el monto descontado.
+            if (couponValidation is not null && couponValidation.CouponId.HasValue)
             {
+                _db.BillHasCoupons.Add(new BillHasCoupon
+                {
+                    BillId = bill.Id,
+                    CouponsId = couponValidation.CouponId.Value,
+                    AppliedAmount = couponTotal
+                });
+            }
+
+            foreach (var d in finalDetails)
+            {
+                // El descuento de la línea incluye la parte proporcional del cupón, para
+                // que SubTotal - DiscountAmount + TaxAmount cuadre con el total del detalle.
+                var lineDiscount = d.LineDisc + d.LineCoupon;
+
                 _db.BillDetails.Add(new BillDetail
                 {
                     BillId = bill.Id,
                     ClotheVariantId = d.VariantId,
                     Quantity = d.Qty,
                     UnitPrice = d.UnitPrice,
-                    DiscountAmount = d.LineDisc,
-                    TaxAmount = d.LineTax
+                    DiscountAmount = lineDiscount,
+                    TaxAmount = d.LineTax,
+                    SubTotal = d.LineSub,
+                    Total = d.LineTot
                 });
 
                 receiptLines.Add(new ReceiptLineDto
@@ -517,7 +570,7 @@ public sealed class PosService
                     Quantity = d.Qty,
                     UnitPrice = d.UnitPrice,
                     SubTotal = d.LineSub,
-                    DiscountAmount = d.LineDisc,
+                    DiscountAmount = lineDiscount,
                     TaxAmount = d.LineTax,
                     Total = d.LineTot
                 });
@@ -528,10 +581,10 @@ public sealed class PosService
             {
                 var method = await _db.PaymentMethods.FirstOrDefaultAsync(pm => pm.Id == pay.PaymentMethodId && pm.Active, ct);
                 if (method is null)
-                    return PosServiceResult<ReceiptDto>.Fail(404, "Método de pago inválido", $"No existe el método de pago {pay.PaymentMethodId}.");
+                    return ServiceResult<ReceiptDto>.Fail(404, "Método de pago inválido", $"No existe el método de pago {pay.PaymentMethodId}.");
 
                 if (!method.AllowedInStore)
-                    return PosServiceResult<ReceiptDto>.Fail(409, "Método no permitido", $"El método '{method.Name}' no está habilitado en tienda.");
+                    return ServiceResult<ReceiptDto>.Fail(409, "Método no permitido", $"El método '{method.Name}' no está habilitado en tienda.");
 
                 var reference = string.IsNullOrWhiteSpace(pay.PaymentReference)
                     ? $"PAY-{bill.Id}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
@@ -562,7 +615,7 @@ public sealed class PosService
             var person = await _db.People.AsNoTracking().FirstOrDefaultAsync(p => p.Id == customerPersonId, ct);
             var customerName = person is null ? "Cliente" : $"{person.FirstName} {person.FirstSurname}".Trim();
 
-            return PosServiceResult<ReceiptDto>.Ok(new ReceiptDto
+            return ServiceResult<ReceiptDto>.Ok(new ReceiptDto
             {
                 BillId = bill.Id,
                 BillCode = bill.BillCode,
@@ -590,17 +643,17 @@ public sealed class PosService
         }
     }
 
-    public async Task<PosServiceResult<List<ReceiptDto>>> GetBillsAsync(
+    public async Task<ServiceResult<List<ReceiptDto>>> GetBillsAsync(
         ClaimsPrincipal user, int? requestedStoreId, CancellationToken ct = default)
     {
         var storeScope = ResolveStoreScope(user, requestedStoreId);
         if (!storeScope.IsAllowed)
-            return PosServiceResult<List<ReceiptDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
+            return ServiceResult<List<ReceiptDto>>.Fail(403, "Acceso denegado", storeScope.Reason!);
 
         var query = _db.Bills
             .AsNoTracking()
             .Include(b => b.Person)
-            .Where(b => b.Active && b.Channel == "POS");
+            .Where(b => b.Active && b.Channel == "INSTORE");
 
         if (storeScope.StoreId.HasValue)
             query = query.Where(b => b.StoreId == storeScope.StoreId.Value);
@@ -626,10 +679,10 @@ public sealed class PosService
             Total = b.Total
         }).ToList();
 
-        return PosServiceResult<List<ReceiptDto>>.Ok(items);
+        return ServiceResult<List<ReceiptDto>>.Ok(items);
     }
 
-    public async Task<PosServiceResult<ReceiptDto>> GetBillByIdAsync(
+    public async Task<ServiceResult<ReceiptDto>> GetBillByIdAsync(
         ClaimsPrincipal user, int billId, CancellationToken ct = default)
     {
         var bill = await _db.Bills
@@ -643,12 +696,12 @@ public sealed class PosService
             .FirstOrDefaultAsync(b => b.Id == billId && b.Active, ct);
 
         if (bill is null)
-            return PosServiceResult<ReceiptDto>.Fail(404, "Factura no encontrada", "No existe la factura solicitada.");
+            return ServiceResult<ReceiptDto>.Fail(404, "Factura no encontrada", "No existe la factura solicitada.");
 
         if (!HasStoreAccess(user, bill.StoreId))
-            return PosServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a esta factura.");
+            return ServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a esta factura.");
 
-        return PosServiceResult<ReceiptDto>.Ok(new ReceiptDto
+        return ServiceResult<ReceiptDto>.Ok(new ReceiptDto
         {
             BillId = bill.Id,
             BillCode = bill.BillCode,
@@ -687,11 +740,11 @@ public sealed class PosService
         });
     }
 
-    public async Task<PosServiceResult<ReceiptDto>> CancelBillAsync(
+    public async Task<ServiceResult<ReceiptDto>> CancelBillAsync(
         ClaimsPrincipal user, int billId, CancellationToken ct = default)
     {
         if (!IsSupervisorOrHigher(user))
-            return PosServiceResult<ReceiptDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede anular facturas.");
+            return ServiceResult<ReceiptDto>.Fail(403, "Permiso insuficiente", "Solo un supervisor o superior puede anular facturas.");
 
         var employeeId = GetClaimInt(user, "employeeId");
         var bill = await _db.Bills
@@ -699,13 +752,13 @@ public sealed class PosService
             .FirstOrDefaultAsync(b => b.Id == billId && b.Active, ct);
 
         if (bill is null)
-            return PosServiceResult<ReceiptDto>.Fail(404, "Factura no encontrada", "No existe la factura indicada.");
+            return ServiceResult<ReceiptDto>.Fail(404, "Factura no encontrada", "No existe la factura indicada.");
 
         if (!HasStoreAccess(user, bill.StoreId))
-            return PosServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda de esta factura.");
+            return ServiceResult<ReceiptDto>.Fail(403, "Fuera de alcance", "No tienes acceso a la tienda de esta factura.");
 
         if (string.Equals(bill.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
-            return PosServiceResult<ReceiptDto>.Fail(409, "Ya anulada", "La factura ya se encuentra en estado CANCELLED.");
+            return ServiceResult<ReceiptDto>.Fail(409, "Ya anulada", "La factura ya se encuentra en estado CANCELLED.");
 
         var now = DateTime.UtcNow;
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -757,16 +810,16 @@ public sealed class PosService
         return await GetBillByIdAsync(user, bill.Id, ct);
     }
 
-    private async Task<PosServiceResult<ShiftSummaryDto>> GetShiftSummaryAsync(int shiftId, CancellationToken ct)
+    private async Task<ServiceResult<ShiftSummaryDto>> GetShiftSummaryAsync(int shiftId, CancellationToken ct)
     {
         var row = await _db.VwCashShiftSummaries
             .AsNoTracking()
             .FirstOrDefaultAsync(v => v.CashShiftId == shiftId, ct);
 
         if (row is null)
-            return PosServiceResult<ShiftSummaryDto>.Fail(404, "Turno no encontrado", "No se encontró el resumen del turno.");
+            return ServiceResult<ShiftSummaryDto>.Fail(404, "Turno no encontrado", "No se encontró el resumen del turno.");
 
-        return PosServiceResult<ShiftSummaryDto>.Ok(MapShiftSummary(row));
+        return ServiceResult<ShiftSummaryDto>.Ok(MapShiftSummary(row));
     }
 
     private static ShiftSummaryDto MapShiftSummary(VwCashShiftSummary row) => new()

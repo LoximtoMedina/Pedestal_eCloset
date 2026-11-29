@@ -168,7 +168,7 @@ public sealed class ReceiptDto
     public int? EmployeeId { get; set; }
     public int? PersonId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
-    public string Channel { get; set; } = "POS";
+    public string Channel { get; set; } = "INSTORE";
     public string Status { get; set; } = "PAID";
     public DateTime RegistrationDate { get; set; }
     public decimal SubTotal { get; set; }
