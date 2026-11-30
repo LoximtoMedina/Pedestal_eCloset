@@ -26,7 +26,7 @@ import {
   IconSettings,
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './stockMovements.css';
 
 /* ==========================================================================
@@ -155,7 +155,9 @@ const quantityLabel = (movement: StockMovement) =>
    5. COMPONENTE PRINCIPAL
    ========================================================================== */
 function StockMovements() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [movements, setMovements] = useState<StockMovement[]>(initialMovements);
   const [search, setSearch] = useState('');

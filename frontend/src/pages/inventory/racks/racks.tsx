@@ -21,7 +21,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './racks.css';
 
 /* ==========================================================================
@@ -107,7 +107,9 @@ const occupancyPercent = (rack: Rack) =>
    5. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Racks() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [racks, setRacks] = useState<Rack[]>(initialRacks);
   const [search, setSearch] = useState('');

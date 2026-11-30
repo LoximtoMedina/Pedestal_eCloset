@@ -23,10 +23,10 @@ function PublicLayout() {
     ...(isAuthenticated
       ? [{ key: 'orders', label: 'Mis pedidos', to: '/shop/my-orders' }]
       : []),
-    ...(hasPermission('ecloset.access')
+    ...(hasPermission('closet.read')
       ? [{ key: 'ecloset', label: 'Mi eCloset', to: '/ecloset/try-on' }]
       : []),
-    ...(hasPermission('dashboard.view')
+    ...(hasPermission('finance.read')
       ? [{ key: 'dashboard', label: 'Panel de control', to: '/dashboard' }]
       : []),
     {

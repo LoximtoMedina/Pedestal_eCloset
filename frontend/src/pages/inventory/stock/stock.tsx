@@ -20,7 +20,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconAdjustments, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './stock.css';
 
 /* ==========================================================================
@@ -95,7 +95,9 @@ const toNumber = (value: string | number) =>
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Stock() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<StockRow[]>(initialStock);
   const [search, setSearch] = useState('');

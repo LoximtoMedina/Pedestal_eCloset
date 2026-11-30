@@ -20,7 +20,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconCash, IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './payRoll.css';
 
 /* ==========================================================================
@@ -90,7 +90,9 @@ const emptyPayRoll: PayRollRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function PayRoll() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<PayRollRow[]>(initialPayRolls);
   const [search, setSearch] = useState('');

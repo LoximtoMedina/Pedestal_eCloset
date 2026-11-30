@@ -3,7 +3,7 @@ import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './areaDashboard.css';
 
 // Define la estructura de cada fila en la tabla de rendimiento por tienda.
@@ -45,7 +45,9 @@ const areaStoresData: StorePerformanceRow[] = [
 // Renderiza la vista de Dashboard de Área utilizando contenedores divididos redimensionables.
 function AreaDashboard() {
   // Sincroniza los enlaces de navegación de esta vista con el DashboardLayout padre.
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   // Configura los paneles secundarios (apilados verticalmente) de la columna derecha.
   const secondaryPaneItems: SplitterPaneConfig[] = [

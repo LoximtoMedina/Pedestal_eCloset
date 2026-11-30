@@ -20,7 +20,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconPencil, IconPlus, IconSearch, IconTruck, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './purchaseOrders.css';
 
 /* ==========================================================================
@@ -114,7 +114,9 @@ const emptyOrder: PurchaseOrderRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function PurchaseOrders() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<PurchaseOrderRow[]>(initialOrders);
   const [search, setSearch] = useState('');

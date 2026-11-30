@@ -155,9 +155,11 @@ function AppRoutes() {
           <Route path="/shop/my-orders" element={<MyOrders />} />
 
           {/* eCloset */}
-          <Route path="/ecloset/model-poses" element={<ModelPoses />} />
-          <Route path="/ecloset/outfit-planner" element={<OutfitPlanner />} />
-          <Route path="/ecloset/try-on" element={<TryOn />} />
+          <Route element={<ProtectedRoute requiredPermission="closet.read" />}>
+            <Route path="/ecloset/model-poses" element={<ModelPoses />} />
+            <Route path="/ecloset/outfit-planner" element={<OutfitPlanner />} />
+            <Route path="/ecloset/try-on" element={<TryOn />} />
+          </Route>
 
           {/* User */}
           <Route path="/user/profile" element={<Profile />} />
@@ -166,36 +168,53 @@ function AppRoutes() {
         {/* Rutas que UTILIZAN el LAYOUT de DASHBOARD y que NECESITAN una SESIÓN ACTIVA */}
         <Route element={<DashboardLayout />}>
           <Route path="/dashboard" element={<Navigate to={dashboardTarget} replace />} />
+
           {/* Admin */}
-          <Route path="/admin/areas" element={<AreasAdmin />} />
-          <Route path="/admin/roles" element={<RolesAdmin />} />
-          <Route path="/admin/stores" element={<StoresAdmin />} />
+          <Route element={<ProtectedRoute requiredPermission="security.read" />}>
+            <Route path="/admin/areas" element={<AreasAdmin />} />
+            <Route path="/admin/roles" element={<RolesAdmin />} />
+            <Route path="/admin/stores" element={<StoresAdmin />} />
+          </Route>
 
           {/* Dashboards */}
-          <Route path="/dashboards/store" element={<StoreDashboard />} />
-          <Route path="/dashboards/area" element={<AreaDashboard />} />
-          <Route path="/dashboards/national" element={<NationalDashboard />} />
+          <Route element={<ProtectedRoute requiredPermission="sales.read" />}>
+            <Route path="/dashboards/store" element={<StoreDashboard />} />
+            <Route path="/dashboards/area" element={<AreaDashboard />} />
+          </Route>
+          <Route element={<ProtectedRoute requiredPermission="finance.read" />}>
+            <Route path="/dashboards/national" element={<NationalDashboard />} />
+          </Route>
 
           {/* HR */}
-          <Route path="/hr/employees" element={<Employees />} />
-          <Route path="/hr/pay-roll" element={<PayRoll />} />
+          <Route element={<ProtectedRoute requiredPermission="hr.read" />}>
+            <Route path="/hr/employees" element={<Employees />} />
+            <Route path="/hr/pay-roll" element={<PayRoll />} />
+          </Route>
 
           {/* Inventory */}
-          <Route path="/inventory/racks" element={<Racks />} />
-          <Route path="/inventory/stock" element={<Stock />} />
-          <Route path="/inventory/stock-movement" element={<StockMovements />} />
+          <Route element={<ProtectedRoute requiredPermission="inventory.read" />}>
+            <Route path="/inventory/racks" element={<Racks />} />
+            <Route path="/inventory/stock" element={<Stock />} />
+            <Route path="/inventory/stock-movement" element={<StockMovements />} />
+          </Route>
 
           {/* Promotions */}
-          <Route path="/promotions/coupons" element={<Coupons />} />
-          <Route path="/promotions/discounts" element={<Discounts />} />
+          <Route element={<ProtectedRoute requiredPermission="promotion.read" />}>
+            <Route path="/promotions/coupons" element={<Coupons />} />
+            <Route path="/promotions/discounts" element={<Discounts />} />
+          </Route>
 
           {/* Purchases */}
-          <Route path="/purchases/purchase-orders" element={<PurchaseOrders />} />
-          <Route path="/purchases/suppliers" element={<Suppliers />} />
+          <Route element={<ProtectedRoute requiredPermission="purchase.read" />}>
+            <Route path="/purchases/purchase-orders" element={<PurchaseOrders />} />
+            <Route path="/purchases/suppliers" element={<Suppliers />} />
+          </Route>
         </Route>
 
         {/* Rutas que NO UTILIZAN NINGUN LAYOUT y que NECESITAN una SESIÓN ACTIVA */}
-        <Route path="/pos" element={<POS />} />
+        <Route element={<ProtectedRoute requiredPermission="sales.create" />}>
+          <Route path="/pos" element={<POS />} />
+        </Route>
       </Route>
 
       {/* RUTA COMODÍN: Redirección por defecto ante rutas inexistentes */}

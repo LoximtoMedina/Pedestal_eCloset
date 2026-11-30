@@ -37,6 +37,13 @@ export interface SessionUserData {
   initialRoute: string;
 }
 
+// Define los campos para cambiar la contraseña (coincide con ChangePasswordDto del backend).
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
 // Define la respuesta completa de login y register (coincide con AuthResponseDto).
 export interface AuthResponseData {
   token: string;
@@ -181,4 +188,34 @@ export async function getCurrentSessionUser(
   }
 
   return (await response.json()) as SessionUserData;
+}
+
+// Cambia la contraseña de la cuenta autenticada contra POST /api/auth/change-password.
+export async function changePassword(
+  payload: ChangePasswordPayload,
+  token?: string | null
+): Promise<void> {
+  const activeToken = token ?? getStoredAuthToken();
+
+  if (!activeToken) {
+    throw new Error('No hay un token de sesión disponible.');
+  }
+
+  const response = await fetch(`${apiBaseUrl}/api/auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${activeToken}`,
+    },
+    body: JSON.stringify({
+      currentPassword: payload.currentPassword,
+      newPassword: payload.newPassword,
+      confirmPassword: payload.confirmPassword,
+    }),
+  });
+
+  // el backend responde 204 sin cuerpo cuando el cambio se aplica
+  if (!response.ok) {
+    throw new Error(await parseApiError(response));
+  }
 }

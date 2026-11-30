@@ -22,7 +22,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './stores.css';
 
 /* ==========================================================================
@@ -109,7 +109,9 @@ const emptyStore: StoreRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Stores() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<StoreRow[]>(initialStores);
   const [search, setSearch] = useState('');

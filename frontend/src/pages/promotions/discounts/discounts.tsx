@@ -20,7 +20,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './discounts.css';
 
 /* ==========================================================================
@@ -98,7 +98,9 @@ const emptyDiscount: DiscountRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Discounts() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<DiscountRow[]>(initialDiscounts);
   const [search, setSearch] = useState('');

@@ -20,6 +20,7 @@ import { IconDeviceFloppy, IconLock } from '@tabler/icons-react';
 import type { HeaderNavItem } from '../../../components/header/header';
 import { useAuth } from '../../../hooks/authHook';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { changePassword } from '../../../services/authService';
 import './profile.css';
 
 /* ==========================================================================
@@ -76,7 +77,11 @@ function Profile() {
   });
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(emptyPasswordForm);
   const [savedMessage, setSavedMessage] = useState('');
-  const [passwordMessage, setPasswordMessage] = useState('');
+  const [passwordFeedback, setPasswordFeedback] = useState<{
+    text: string;
+    isError: boolean;
+  } | null>(null);
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
 
   // Nombre completo que se muestra en el encabezado.
   const fullName = [form.firstName, form.firstSurname].filter(Boolean).join(' ') || 'Usuario Pedestal';
@@ -87,18 +92,46 @@ function Profile() {
     setSavedMessage('Datos actualizados en esta sesión. Se sincronizarán al conectar la API.');
   };
 
-  // Valida y registra el intento de cambio de contraseña.
-  const handleChangePassword = () => {
+  // Valida los datos y cambia la contraseña contra el backend.
+  const handleChangePassword = async () => {
     if (!passwordForm.current || !passwordForm.next) {
-      setPasswordMessage('Completa la contraseña actual y la nueva.');
+      setPasswordFeedback({ text: 'Completa la contraseña actual y la nueva.', isError: true });
+      return;
+    }
+    if (passwordForm.next.length < 8) {
+      setPasswordFeedback({
+        text: 'La nueva contraseña debe tener al menos 8 caracteres.',
+        isError: true,
+      });
       return;
     }
     if (passwordForm.next !== passwordForm.confirm) {
-      setPasswordMessage('La confirmación no coincide con la nueva contraseña.');
+      setPasswordFeedback({
+        text: 'La confirmación no coincide con la nueva contraseña.',
+        isError: true,
+      });
       return;
     }
-    setPasswordMessage('Solicitud lista: el cambio se aplicará cuando conectemos el endpoint.');
-    setPasswordForm(emptyPasswordForm);
+
+    setIsSavingPassword(true);
+    setPasswordFeedback(null);
+
+    try {
+      await changePassword({
+        currentPassword: passwordForm.current,
+        newPassword: passwordForm.next,
+        confirmPassword: passwordForm.confirm,
+      });
+      setPasswordFeedback({ text: 'Contraseña actualizada correctamente.', isError: false });
+      setPasswordForm(emptyPasswordForm);
+    } catch (error) {
+      setPasswordFeedback({
+        text: error instanceof Error ? error.message : 'No se pudo cambiar la contraseña.',
+        isError: true,
+      });
+    } finally {
+      setIsSavingPassword(false);
+    }
   };
 
   return (
@@ -236,15 +269,16 @@ function Profile() {
                   setPasswordForm((current) => ({ ...current, confirm: event.currentTarget.value }))
                 }
               />
-              {passwordMessage && (
-                <Text size="xs" c="dimmed">
-                  {passwordMessage}
+              {passwordFeedback && (
+                <Text size="xs" c={passwordFeedback.isError ? 'red' : 'teal'}>
+                  {passwordFeedback.text}
                 </Text>
               )}
               <Button
                 variant="default"
                 leftSection={<IconLock size={16} />}
-                onClick={handleChangePassword}
+                loading={isSavingPassword}
+                onClick={() => void handleChangePassword()}
               >
                 Actualizar contraseña
               </Button>

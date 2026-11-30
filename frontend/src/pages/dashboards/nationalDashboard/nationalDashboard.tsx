@@ -7,7 +7,7 @@ import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './nationalDashboard.css';
 
 /* ==========================================================================
@@ -59,7 +59,9 @@ const topStoreRows: TopStoreRow[] = [
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function NationalDashboard() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   // Paneles apilados de la columna derecha: meta nacional y ranking de tiendas.
   const secondaryPaneItems: SplitterPaneConfig[] = [

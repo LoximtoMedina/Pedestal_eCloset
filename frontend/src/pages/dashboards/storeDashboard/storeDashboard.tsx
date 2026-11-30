@@ -7,7 +7,7 @@ import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
-import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './storeDashboard.css';
 
 /* ==========================================================================
@@ -75,7 +75,9 @@ const storeAlerts: StoreAlert[] = [
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function StoreDashboard() {
-  useLayoutNavItems(dashboardNavSections);
+  // menú lateral filtrado con los permisos de la sesión
+  const navSections = useDashboardNavSections();
+  useLayoutNavItems(navSections);
 
   // Paneles apilados de la columna derecha: meta y avisos del turno.
   const secondaryPaneItems: SplitterPaneConfig[] = [
