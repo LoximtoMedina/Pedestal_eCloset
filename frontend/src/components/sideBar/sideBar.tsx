@@ -191,7 +191,7 @@ function SideBar({
                 if (onProfileClick) {
                   onProfileClick();
                 } else {
-                  navigate('/profile');
+                  navigate('/user/profile');
                 }
               }}
             >

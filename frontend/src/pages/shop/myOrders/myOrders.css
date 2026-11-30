@@ -554,3 +554,139 @@
         order: 3;
     }
 }
+
+/* ===================================
+   DETALLE DEL PEDIDO
+=================================== */
+
+.order-detail {
+    width: 100%;
+    margin-top: 0.85rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.order-detail__title {
+    margin: 0 0 0.6rem;
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.order-detail__lines {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.order-detail__line {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.order-detail__line:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.order-detail__thumb {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 48px;
+    height: 60px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: #e6e2dd;
+    color: var(--muted);
+    font-size: 0.65rem;
+}
+
+.order-detail__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.order-detail__lineInfo {
+    display: grid;
+    flex: 1;
+    gap: 0.15rem;
+    min-width: 0;
+    font-size: 0.78rem;
+}
+
+.order-detail__lineInfo span {
+    color: var(--muted);
+    font-size: 0.72rem;
+}
+
+.order-detail__lineTotal {
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.order-detail__summary {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0.75rem 0 0;
+}
+
+.order-detail__summary > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.74rem;
+}
+
+.order-detail__summary dt {
+    color: var(--muted);
+}
+
+.order-detail__summary dd {
+    margin: 0;
+    font-weight: 600;
+}
+
+.order-detail__summaryTotal {
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.82rem;
+}
+
+/* detalle del reembolso de un pedido cancelado */
+.order-refund {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0.45rem 0 0;
+}
+
+.order-refund > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.72rem;
+}
+
+.order-refund dt {
+    color: var(--muted);
+}
+
+.order-refund dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: right;
+}
+
+@media (max-width: 640px) {
+    .order-detail__line {
+        align-items: flex-start;
+    }
+}

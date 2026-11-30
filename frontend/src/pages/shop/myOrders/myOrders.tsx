@@ -153,6 +153,10 @@ function OrderCard({ order }: { order: Order }) {
   const total = orderTotal(order);
   const currentStep = STATUS_STEP[order.status];
 
+  // paneles que se abren desde la tarjeta
+  const [showDetail, setShowDetail] = useState(false);
+  const [showRefund, setShowRefund] = useState(false);
+
   // hasta tres fotos; si el pedido lleva más productos, se resume con "+N"
   const visibleLines = order.lines.slice(0, 3);
   const hiddenUnits =
@@ -167,9 +171,14 @@ function OrderCard({ order }: { order: Order }) {
           <p className="order-card__date">{formatDate(order.date)}</p>
         </div>
 
-        {/* TODO: abrir la página de detalle del pedido cuando exista */}
-        <button type="button" className="order-card__link">
-          Ver detalles
+        {/* abre o cierra el detalle de los productos del pedido */}
+        <button
+          type="button"
+          className="order-card__link"
+          aria-expanded={showDetail}
+          onClick={() => setShowDetail((open) => !open)}
+        >
+          {showDetail ? "Ocultar detalles" : "Ver detalles"}
           <IconArrowRight size={16} stroke={1.8} />
         </button>
       </div>
@@ -248,14 +257,97 @@ function OrderCard({ order }: { order: Order }) {
                 tu reembolso.
               </p>
 
-              {/* TODO: abrir el detalle del reembolso cuando exista */}
-              <button type="button" className="order-card__canceled-link">
-                Ver reembolso
+              {/* abre o cierra el detalle del reembolso */}
+              <button
+                type="button"
+                className="order-card__canceled-link"
+                aria-expanded={showRefund}
+                onClick={() => setShowRefund((open) => !open)}
+              >
+                {showRefund ? "Ocultar reembolso" : "Ver reembolso"}
               </button>
+
+              {/* detalle del reembolso del pedido cancelado */}
+              {showRefund && (
+                <dl className="order-refund">
+                  <div>
+                    <dt>Monto</dt>
+                    <dd>{formatPrice(total)}</dd>
+                  </div>
+                  <div>
+                    <dt>Método</dt>
+                    <dd>Mismo método de pago</dd>
+                  </div>
+                  <div>
+                    <dt>Solicitado</dt>
+                    <dd>{order.canceledOn}</dd>
+                  </div>
+                  <div>
+                    <dt>Estado</dt>
+                    <dd>En proceso · 3 a 5 días hábiles</dd>
+                  </div>
+                </dl>
+              )}
             </div>
           )}
         </div>
       </div>
+
+      {/* detalle del pedido: productos, unidades y totales */}
+      {showDetail && (
+        <div className="order-detail">
+          <h3 className="order-detail__title">Productos del pedido</h3>
+
+          <ul className="order-detail__lines">
+            {order.lines.map((line) => {
+              const product = findProduct(line.productId);
+              const unitPrice = product?.price ?? 0;
+
+              return (
+                <li className="order-detail__line" key={line.productId}>
+                  <div className="order-detail__thumb">
+                    {product?.image ? (
+                      <img src={product.image} alt={product.name} loading="lazy" />
+                    ) : (
+                      <span>IMG</span>
+                    )}
+                  </div>
+
+                  <div className="order-detail__lineInfo">
+                    <strong>{product?.name ?? "Producto"}</strong>
+                    <span>
+                      {line.quantity} × {formatPrice(unitPrice)}
+                    </span>
+                  </div>
+
+                  <span className="order-detail__lineTotal">
+                    {formatPrice(unitPrice * line.quantity)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <dl className="order-detail__summary">
+            <div>
+              <dt>Fecha</dt>
+              <dd>{formatDate(order.date)}</dd>
+            </div>
+            <div>
+              <dt>Unidades</dt>
+              <dd>{units}</dd>
+            </div>
+            <div>
+              <dt>Estado</dt>
+              <dd>{STATUS_LABELS[order.status]}</dd>
+            </div>
+            <div className="order-detail__summaryTotal">
+              <dt>Total</dt>
+              <dd>{formatPrice(total)}</dd>
+            </div>
+          </dl>
+        </div>
+      )}
     </article>
   );
 }

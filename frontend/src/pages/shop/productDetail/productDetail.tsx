@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { Modal } from "@mantine/core";
 import {
   IconArrowRight,
   IconChevronDown,
@@ -75,6 +76,9 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
 
   const [current, setCurrent] = useState(0);
 
+  // capa con la foto ampliada
+  const [zoomed, setZoomed] = useState(false);
+
   // mueve la foto grande una posición, dando la vuelta al llegar al final
   const move = (delta: number) =>
     setCurrent((current + delta + photos.length) % photos.length);
@@ -123,10 +127,34 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
           <span>IMG</span>
         )}
 
-        {/* TODO: abrir la foto en grande */}
-        <button type="button" className="gallery__zoom" aria-label="Ampliar imagen">
+        {/* abre la foto actual en grande */}
+        <button
+          type="button"
+          className="gallery__zoom"
+          aria-label="Ampliar imagen"
+          onClick={() => setZoomed(true)}
+        >
           <IconZoomIn size={20} stroke={1.8} />
         </button>
+
+        {/* foto ampliada en una capa modal */}
+        <Modal
+          opened={zoomed}
+          onClose={() => setZoomed(false)}
+          title={photos[current] ? `Foto ${current + 1} de ${photos.length}` : name}
+          centered
+          size="xl"
+        >
+          {photos[current] ? (
+            <img
+              className="gallery__zoomImage"
+              src={photos[current]!}
+              alt={`${name}, foto ${current + 1} ampliada`}
+            />
+          ) : (
+            <span>IMG</span>
+          )}
+        </Modal>
       </div>
     </div>
   );
