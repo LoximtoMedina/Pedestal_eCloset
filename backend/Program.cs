@@ -15,7 +15,7 @@ using Pedestal.Api.Features.Shop;
 // using Pedestal.Api.Features.Promotions;
 // using Pedestal.Api.Features.Purchases;
 // using Pedestal.Api.Features.User;
-// using Pedestal.Api.Infrastructure.Storage;
+using Pedestal.Api.Infrastructure.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -71,8 +71,12 @@ builder.Services.AddScoped<AuthService>();
 // builder.Services.AddScoped<PurchasesService>();
 // builder.Services.AddScoped<UserService>();
 
-// --- Infraestructura (IImageStorage según configuración) ---
-// builder.Services.AddScoped<IImageStorage, LocalDiskImageStorage>();
+// --- Infraestructura: almacenamiento de imágenes (Cloudinary) ---
+builder.Services.Configure<CloudinaryOptions>(
+    builder.Configuration.GetSection(CloudinaryOptions.SectionName));
+
+builder.Services.AddSingleton<CloudinaryImageStorage>();
+builder.Services.AddSingleton<IImageStorage>(sp => sp.GetRequiredService<CloudinaryImageStorage>());
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
