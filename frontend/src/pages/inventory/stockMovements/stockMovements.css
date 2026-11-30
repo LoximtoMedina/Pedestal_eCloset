@@ -1,0 +1,70 @@
+/* Contenedor principal de la página dentro del área de trabajo del dashboard */
+.movementsPage {
+  padding: 1.5rem;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Encabezado: título y resumen a la izquierda, acción a la derecha */
+.movementsPageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/* Barra de filtros encima de la tabla */
+.movementsFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+/* El buscador crece y deja sitio al selector de tipo */
+.movementsSearch {
+  flex: 1 1 280px;
+}
+
+/* Desplazamiento horizontal de la tabla en pantallas angostas */
+.movementsTableWrap {
+  overflow-x: auto;
+}
+
+/* Color de la cantidad según el sentido del movimiento */
+.movementQty--entrada {
+  color: var(--mantine-color-teal-7);
+}
+
+.movementQty--salida {
+  color: var(--mantine-color-red-7);
+}
+
+.movementQty--transferencia {
+  color: var(--mantine-color-blue-7);
+}
+
+.movementQty--ajuste {
+  color: var(--mantine-color-yellow-8);
+}
+
+/* Referencia del documento que originó el movimiento */
+.movementReference {
+  font-family: var(--mono);
+}
+
+/* Ajustes para móvil */
+@media (max-width: 640px) {
+  .movementsPage {
+    padding: 1rem;
+  }
+
+  .movementsFilters > * {
+    flex: 1 1 100%;
+  }
+}

@@ -1,5 +1,5 @@
 // Importacion de componentes
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Carousel from '../../components/carousel/carousel';
 import {
   Button,
@@ -17,6 +17,7 @@ import { useViewportType } from '../../hooks/useViewportType';
 import { useMemo } from 'react';
 import { useLayoutNavItems } from '../../hooks/useLayoutNavItems';
 import type { HeaderNavItem } from '../../components/header/header';
+import { useLocation } from 'react-router';
 
 /*Importacion del css a la pagina home*/
 import './home.css';
@@ -30,7 +31,17 @@ interface ContactFormValues {
 
 function Home() {
   const viewport = useViewportType();
+
+  // ancla de la URL (#seccion); se usa para llegar directo a una sección desde otra página
+  const { hash } = useLocation();
   const [sentMessage, setSentMessage] = useState(false);
+
+  // si la URL trae un ancla (ej. al tocar "Contactar" en el detalle del producto), baja hasta esa sección
+  useEffect(() => {
+    if (!hash) return;
+
+    document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+  }, [hash]);
 
   const navItems = useMemo<HeaderNavItem[]>(
     () => [

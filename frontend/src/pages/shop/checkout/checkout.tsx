@@ -12,6 +12,7 @@ import {
   IconArrowRight,
   IconBuildingBank,
   IconCheck,
+  IconCircleCheck,
   IconCreditCard,
   IconLock,
   IconMail,
@@ -54,6 +55,30 @@ const DEPARTMENTS = [
 type ShippingMethod = "standard" | "express";
 type PaymentMethod = "card" | "transfer" | "cash";
 
+/** En qué punto del proceso está el cliente. */
+type CheckoutStage = "form" | "review" | "done";
+
+/** Datos que el cliente escribió en el formulario de compra. */
+type CheckoutCustomer = {
+  email: string;
+  name: string;
+  phone: string;
+  department: string;
+  city: string;
+  address: string;
+  reference: string;
+  offers: boolean;
+};
+
+/** Pedido ya confirmado: se guarda para mostrarlo en la pantalla final. */
+type ConfirmedOrder = {
+  code: string;
+  items: CartLine[];
+  subtotal: number;
+  shippingCost: number;
+  total: number;
+};
+
 // opciones de envío: precio 0 = gratis
 const SHIPPING_OPTIONS: {
   id: ShippingMethod;
@@ -67,6 +92,13 @@ const SHIPPING_OPTIONS: {
 
 // pasos que se ven arriba a la derecha
 const CHECKOUT_STEPS = ["Información", "Envío", "Pago", "Confirmación"];
+
+/** Nombre largo de cada método de pago, para la revisión y la confirmación. */
+const PAYMENT_LABELS: Record<PaymentMethod, string> = {
+  card: "Tarjeta de crédito o débito",
+  transfer: "Transferencia bancaria",
+  cash: "Pago contra entrega",
+};
 
 /* ===================================
    PIEZAS DE LA PÁGINA
@@ -281,24 +313,341 @@ function OrderSummaryPanel({
 }
 
 /* ===================================
+   REVISIÓN Y CONFIRMACIÓN
+=================================== */
+
+/** Lista corta de productos del pedido (la usan la revisión y la confirmación). */
+function OrderLinesSummary({ items }: { items: CartLine[] }) {
+  return (
+    <ul className="review-items">
+      {items.map((item) => (
+        <li key={item.id} className="review-items__row">
+          <div className="review-items__thumb">
+            {item.image && <img src={item.image} alt={item.name} loading="lazy" />}
+          </div>
+
+          <div className="review-items__info">
+            <p>{item.name}</p>
+            <span>
+              Talla {item.size} · {item.color} · x{item.quantity}
+            </span>
+          </div>
+
+          <p className="review-items__price">{formatPrice(item.price * item.quantity)}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Pantalla de revisión: todo lo que el cliente escribió, antes de confirmar. */
+function ReviewPanel({
+  customer,
+  shipping,
+  payment,
+  items,
+  shippingCost,
+  onBack,
+  onConfirm,
+}: {
+  customer: CheckoutCustomer;
+  shipping: ShippingMethod;
+  payment: PaymentMethod;
+  items: CartLine[];
+  shippingCost: number;
+  onBack: () => void;
+  onConfirm: () => void;
+}) {
+  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = subtotal + shippingCost;
+  const shippingInfo = SHIPPING_OPTIONS.find((option) => option.id === shipping);
+  const units = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return (
+    <section className="review-panel" aria-labelledby="review-title">
+      <h2 id="review-title">Revisa tu pedido</h2>
+      <p className="review-panel__subtitle">
+        Verifica tus datos y tus productos antes de confirmar la compra.
+      </p>
+
+      <div className="review-grid">
+        <article className="review-card">
+          <h3>Datos de contacto</h3>
+          <dl>
+            <div>
+              <dt>Correo</dt>
+              <dd>{customer.email}</dd>
+            </div>
+            <div>
+              <dt>Teléfono</dt>
+              <dd>{customer.phone}</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article className="review-card">
+          <h3>Dirección de envío</h3>
+          <dl>
+            <div>
+              <dt>Recibe</dt>
+              <dd>{customer.name}</dd>
+            </div>
+            <div>
+              <dt>Dirección</dt>
+              <dd>
+                {customer.address}
+                {customer.reference ? ` — ${customer.reference}` : ""}
+              </dd>
+            </div>
+            <div>
+              <dt>Ciudad</dt>
+              <dd>
+                {customer.city}, {customer.department}
+              </dd>
+            </div>
+          </dl>
+        </article>
+
+        <article className="review-card">
+          <h3>Método de envío</h3>
+          <dl>
+            <div>
+              <dt>Envío</dt>
+              <dd>{shippingInfo?.name}</dd>
+            </div>
+            <div>
+              <dt>Tiempo</dt>
+              <dd>{shippingInfo?.detail}</dd>
+            </div>
+            <div>
+              <dt>Costo</dt>
+              <dd>{shippingCost === 0 ? "Gratis" : formatPrice(shippingCost)}</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article className="review-card">
+          <h3>Método de pago</h3>
+          <dl>
+            <div>
+              <dt>Pago</dt>
+              <dd>{PAYMENT_LABELS[payment]}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <article className="review-card review-card--items">
+        <h3>Productos</h3>
+        <OrderLinesSummary items={items} />
+
+        <div className="review-totals">
+          <div className="order-summary__row">
+            <span>
+              Subtotal ({units} {units === 1 ? "producto" : "productos"})
+            </span>
+            <span>{formatPrice(subtotal)}</span>
+          </div>
+
+          <div className="order-summary__row">
+            <span>Envío</span>
+            <span>{shippingCost === 0 ? "Gratis" : formatPrice(shippingCost)}</span>
+          </div>
+
+          <div className="order-summary__total">
+            <span>Total</span>
+            <span>{formatPrice(total)}</span>
+          </div>
+        </div>
+      </article>
+
+      <div className="review-actions">
+        <button type="button" className="review-btn review-btn--ghost" onClick={onBack}>
+          <IconArrowLeft size={18} stroke={1.8} />
+          Volver y editar
+        </button>
+
+        <button type="button" className="review-btn review-btn--primary" onClick={onConfirm}>
+          Confirmar pedido
+          <IconCheck size={20} stroke={2} />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Pantalla final: el pedido quedó confirmado. */
+function OrderConfirmedPanel({
+  order,
+  customer,
+  shipping,
+  payment,
+}: {
+  order: ConfirmedOrder;
+  customer: CheckoutCustomer;
+  shipping: ShippingMethod;
+  payment: PaymentMethod;
+}) {
+  const shippingInfo = SHIPPING_OPTIONS.find((option) => option.id === shipping);
+  const units = order.items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return (
+    <section className="order-confirmed">
+      <span className="order-confirmed__icon">
+        <IconCircleCheck size={44} stroke={1.6} />
+      </span>
+
+      <h1>¡Pedido confirmado!</h1>
+      <p className="order-confirmed__text">
+        Gracias por tu compra. Enviamos los detalles a <strong>{customer.email}</strong>.
+      </p>
+      <p className="order-confirmed__code">Pedido #{order.code}</p>
+
+      <div className="order-confirmed__grid">
+        <article className="review-card review-card--items">
+          <h3>
+            Tu pedido ({units} {units === 1 ? "producto" : "productos"})
+          </h3>
+          <OrderLinesSummary items={order.items} />
+
+          <div className="review-totals">
+            <div className="order-summary__row">
+              <span>Subtotal</span>
+              <span>{formatPrice(order.subtotal)}</span>
+            </div>
+
+            <div className="order-summary__row">
+              <span>Envío</span>
+              <span>
+                {order.shippingCost === 0 ? "Gratis" : formatPrice(order.shippingCost)}
+              </span>
+            </div>
+
+            <div className="order-summary__total">
+              <span>Total</span>
+              <span>{formatPrice(order.total)}</span>
+            </div>
+          </div>
+        </article>
+
+        <article className="review-card">
+          <h3>Entrega</h3>
+          <dl>
+            <div>
+              <dt>Recibe</dt>
+              <dd>{customer.name}</dd>
+            </div>
+            <div>
+              <dt>Dirección</dt>
+              <dd>{customer.address}</dd>
+            </div>
+            <div>
+              <dt>Ciudad</dt>
+              <dd>
+                {customer.city}, {customer.department}
+              </dd>
+            </div>
+            <div>
+              <dt>Envío</dt>
+              <dd>{shippingInfo?.name}</dd>
+            </div>
+            <div>
+              <dt>Tiempo</dt>
+              <dd>{shippingInfo?.detail}</dd>
+            </div>
+            <div>
+              <dt>Pago</dt>
+              <dd>{PAYMENT_LABELS[payment]}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div className="review-actions">
+        <Link to="/shop/my-orders" className="review-btn review-btn--primary">
+          Ver mis pedidos
+        </Link>
+
+        <Link to="/shop/catalog" className="review-btn review-btn--ghost">
+          Seguir comprando
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/* ===================================
    PÁGINA
 =================================== */
 
 function Checkout() {
   const [shipping, setShipping] = useState<ShippingMethod>("standard");
   const [payment, setPayment] = useState<PaymentMethod>("card");
-  const { items } = useCart();
+  const { items, clear } = useCart();
+
+  // en qué punto va el cliente: formulario, revisión o pedido confirmado
+  const [stage, setStage] = useState<CheckoutStage>("form");
+  const [customer, setCustomer] = useState<CheckoutCustomer | null>(null);
+  const [order, setOrder] = useState<ConfirmedOrder | null>(null);
 
   const shippingCost = SHIPPING_OPTIONS.find((o) => o.id === shipping)?.price ?? 0;
 
-  // al enviar el formulario se juntan todos los campos escritos
+  // al enviar el formulario se guardan los datos y se pasa a la revisión
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const formData = Object.fromEntries(new FormData(event.currentTarget));
 
-    // TODO: guardar estos datos y pasar al paso de revisión del pedido
-    console.log({ ...formData, shipping, payment });
+    const data = new FormData(event.currentTarget);
+
+    setCustomer({
+      email: String(data.get("correo") ?? ""),
+      name: String(data.get("nombre") ?? ""),
+      phone: String(data.get("telefono") ?? ""),
+      department: String(data.get("departamento") ?? ""),
+      city: String(data.get("ciudad") ?? ""),
+      address: String(data.get("direccion") ?? ""),
+      reference: String(data.get("referencia") ?? ""),
+      offers: data.get("ofertas") === "on",
+    });
+
+    setStage("review");
+    window.scrollTo(0, 0);
   };
+
+  // al confirmar se arma el pedido, se vacía el carrito y se muestra el final
+  const confirmOrder = () => {
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+    setOrder({
+      // número de muestra; cuando exista la API lo devuelve el backend
+      code: `PED-${Math.floor(Math.random() * 90000) + 10000}`,
+      items,
+      subtotal,
+      shippingCost,
+      total: subtotal + shippingCost,
+    });
+
+    clear();
+    setStage("done");
+    window.scrollTo(0, 0);
+  };
+
+  // pantalla final: el pedido ya se confirmó y el carrito quedó vacío
+  if (stage === "done" && order && customer) {
+    return (
+      <main className="checkout-page">
+        <div className="checkout-container">
+          <OrderConfirmedPanel
+            order={order}
+            customer={customer}
+            shipping={shipping}
+            payment={payment}
+          />
+        </div>
+      </main>
+    );
+  }
+
+  const reviewing = stage === "review";
 
   return (
     <main className="checkout-page">
@@ -306,13 +655,28 @@ function Checkout() {
         {/* encabezado con el paso actual */}
         <div className="checkout-head">
           <div>
-            <h1>Finalizar compra</h1>
-            <p>Completa tus datos para recibir tu pedido.</p>
+            <h1>{reviewing ? "Confirmar pedido" : "Finalizar compra"}</h1>
+            <p>
+              {reviewing
+                ? "Revisa tus datos y tus productos antes de confirmar."
+                : "Completa tus datos para recibir tu pedido."}
+            </p>
           </div>
 
-          <CheckoutSteps currentStep={1} />
+          <CheckoutSteps currentStep={reviewing ? 4 : 1} />
         </div>
 
+        {stage === "review" && customer ? (
+          <ReviewPanel
+            customer={customer}
+            shipping={shipping}
+            payment={payment}
+            items={items}
+            shippingCost={shippingCost}
+            onBack={() => setStage("form")}
+            onConfirm={confirmOrder}
+          />
+        ) : (
         <div className="checkout-layout">
           <form className="checkout-forms" onSubmit={handleSubmit}>
             {/* ---------- columna 1: contacto y dirección ---------- */}
@@ -328,11 +692,16 @@ function Checkout() {
                   type="email"
                   placeholder="tu@email.com"
                   autoComplete="email"
+                  defaultValue={customer?.email ?? ""}
                   required
                 />
 
                 <label className="check">
-                  <input type="checkbox" name="ofertas" defaultChecked />
+                  <input
+                    type="checkbox"
+                    name="ofertas"
+                    defaultChecked={customer ? customer.offers : true}
+                  />
                   Quiero recibir ofertas y novedades de Pedestal
                 </label>
               </CheckoutSection>
@@ -347,6 +716,7 @@ function Checkout() {
                   label="Nombre completo"
                   placeholder="Tu nombre"
                   autoComplete="name"
+                  defaultValue={customer?.name ?? ""}
                   required
                 />
 
@@ -357,12 +727,18 @@ function Checkout() {
                     type="tel"
                     placeholder="+504 9999-9999"
                     autoComplete="tel"
+                    defaultValue={customer?.phone ?? ""}
                     required
                   />
 
                   <div className="field">
                     <label htmlFor="departamento">Departamento</label>
-                    <select id="departamento" name="departamento" defaultValue="" required>
+                    <select
+                      id="departamento"
+                      name="departamento"
+                      defaultValue={customer?.department ?? ""}
+                      required
+                    >
                       <option value="" disabled>
                         Selecciona
                       </option>
@@ -380,6 +756,7 @@ function Checkout() {
                   label="Ciudad / Municipio"
                   placeholder="Ej. Tegucigalpa"
                   autoComplete="address-level2"
+                  defaultValue={customer?.city ?? ""}
                   required
                 />
 
@@ -388,6 +765,7 @@ function Checkout() {
                   label="Dirección"
                   placeholder="Dirección exacta"
                   autoComplete="address-line1"
+                  defaultValue={customer?.address ?? ""}
                   required
                 />
 
@@ -395,6 +773,7 @@ function Checkout() {
                   id="referencia"
                   label="Referencia (opcional)"
                   placeholder="Ej. Casa blanca, frente al parque"
+                  defaultValue={customer?.reference ?? ""}
                 />
               </CheckoutSection>
             </div>
@@ -486,6 +865,7 @@ function Checkout() {
           {/* ---------- columna 3: resumen ---------- */}
           <OrderSummaryPanel items={items} shippingCost={shippingCost} />
         </div>
+        )}
       </div>
     </main>
   );

@@ -229,6 +229,9 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
     navigate("/shop/cart/checkout");
   };
 
+  // lleva al cliente a la sección "Contáctanos" del home
+  const goToContact = () => navigate("/#contact");
+
   const relatedProducts = getRelatedProducts(product.id, 4);
 
   return (
@@ -378,8 +381,10 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
               <div>
                 <h3>¿Necesitas ayuda?</h3>
                 <p>Contáctanos por WhatsApp o correo.</p>
-                {/* TODO: enlazar a WhatsApp o correo */}
-                <button type="button">Contactar</button>
+
+                <button type="button" onClick={goToContact}>
+                  Contactar
+                </button>
               </div>
             </div>
           </aside>

@@ -1,0 +1,556 @@
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap");
+
+/* ===================================
+   VARIABLES Y BASE
+=================================== */
+
+.my-orders-page {
+    --bg: #faf9f7;
+    --surface: #ffffff;
+    --ink: #1c1b1a;
+    --muted: #6f6b66;
+    --line: #e8e3dc;
+    --brown: #705344;
+    --brown-dark: #5d4336;
+    --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+    --header-height: 90px; /* altura del header fijo */
+
+    background: var(--bg);
+    color: var(--ink);
+    padding: calc(var(--header-height) + 1.5rem) 0 4rem;
+    min-height: 70vh;
+}
+
+.my-orders-page :is(button, select, a):focus-visible {
+    outline: 2px solid var(--brown);
+    outline-offset: 2px;
+}
+
+/* contenido centrado, con el mismo ancho de la tienda */
+.my-orders-container {
+    width: 90%;
+    max-width: 1060px;
+    margin: 0 auto;
+}
+
+/* texto solo para lectores de pantalla */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ===================================
+   ENCABEZADO
+=================================== */
+
+.my-orders-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1.5rem;
+    margin-bottom: 1.75rem;
+}
+
+.my-orders-eyebrow {
+    margin: 0 0 0.35rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.my-orders-head h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(2.2rem, 3.6vw, 2.9rem);
+    line-height: 1.1;
+}
+
+.my-orders-head > div > p:last-child {
+    margin: 0.45rem 0 0;
+    color: var(--muted);
+}
+
+/* tarjeta de ayuda, arriba a la derecha */
+.my-orders-help {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    width: 320px;
+    flex-shrink: 0;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.my-orders-help:hover {
+    border-color: #d8d0c6;
+    box-shadow: 0 6px 18px rgba(28, 27, 26, 0.06);
+}
+
+.my-orders-help > svg {
+    flex-shrink: 0;
+    color: var(--muted);
+}
+
+.my-orders-help strong {
+    display: block;
+    font-size: 0.9rem;
+}
+
+.my-orders-help span {
+    display: block;
+    font-size: 0.76rem;
+    line-height: 1.35;
+    color: var(--muted);
+}
+
+/* ===================================
+   PESTAÑAS Y ORDEN
+=================================== */
+
+.my-orders-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.45rem 0.55rem;
+    margin-bottom: 1.1rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+}
+
+.my-orders-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.my-orders-tab {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.5rem 0.9rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+/* el hover global de los botones agranda; aquí no hace falta */
+.my-orders-tab:hover {
+    background: #f3efe9;
+    color: var(--ink);
+    scale: none;
+}
+
+.my-orders-tab.is-active {
+    background: var(--ink);
+    color: #ffffff;
+}
+
+.my-orders-sort {
+    flex-shrink: 0;
+}
+
+.my-orders-select {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.my-orders-select select {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.82rem;
+    padding: 0.5rem 2.1rem 0.5rem 0.8rem;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.my-orders-select svg {
+    position: absolute;
+    right: 0.65rem;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+/* ===================================
+   LISTA DE PEDIDOS
+=================================== */
+
+.my-orders-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.order-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 1rem 1.25rem 1.15rem;
+}
+
+.order-card__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+}
+
+.order-card__code {
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.88rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+.order-card__date {
+    margin: 0.2rem 0 0;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.order-card__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.16s ease;
+}
+
+.order-card__link:hover {
+    color: var(--brown);
+    scale: none;
+}
+
+/* fila principal de la tarjeta */
+.order-card__body {
+    display: grid;
+    grid-template-columns: auto minmax(110px, 1fr) minmax(240px, 320px);
+    align-items: center;
+    gap: 1.5rem;
+    padding-top: 0.9rem;
+}
+
+/* fotos de los productos */
+.order-card__thumbs {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.order-card__thumb {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 68px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f3efe9;
+    color: #b3aca3;
+    font-size: 0.6rem;
+    letter-spacing: 0.06em;
+}
+
+.order-card__thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.order-card__thumb-more {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #f3efe9;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+/* cantidad y total */
+.order-card__info p {
+    margin: 0;
+}
+
+.order-card__info p:first-child {
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.order-card__total {
+    margin-top: 0.25rem !important;
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+/* estado del pedido */
+.order-card__status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+    width: 100%;
+}
+
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.28rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.status-pill::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.status-pill--delivered {
+    color: #2f7d4f;
+    background: #e9f4ec;
+}
+
+.status-pill--shipping {
+    color: #2c5f96;
+    background: #e9eef7;
+}
+
+.status-pill--preparing {
+    color: #a06a1b;
+    background: #fbf1e0;
+}
+
+.status-pill--canceled {
+    color: #a63a35;
+    background: #fbe9e8;
+}
+
+/* línea de seguimiento */
+.order-track {
+    display: flex;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.order-track__item {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+/* línea que une cada punto con el de la izquierda */
+.order-track__item::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 50%;
+    width: 100%;
+    height: 1.5px;
+    background: var(--line);
+}
+
+.order-track__item:first-child::before {
+    display: none;
+}
+
+.order-track__item.is-done::before,
+.order-track__item.is-current::before {
+    background: var(--ink);
+}
+
+.order-track__dot {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.5px solid #d5cec4;
+    background: var(--surface);
+    color: #ffffff;
+}
+
+.order-track__item.is-done .order-track__dot,
+.order-track__item.is-current .order-track__dot {
+    border-color: var(--ink);
+    background: var(--ink);
+}
+
+.order-track__label {
+    font-size: 0.6rem;
+    line-height: 1.2;
+    text-align: center;
+    color: var(--muted);
+}
+
+.order-track__item.is-current .order-track__label {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+/* fecha estimada de entrega */
+.order-card__note {
+    margin: 0;
+    font-size: 0.74rem;
+    color: var(--muted);
+}
+
+/* aviso de pedido cancelado */
+.order-card__canceled {
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fbfaf8;
+}
+
+.order-card__canceled p {
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.35;
+    color: var(--muted);
+}
+
+.order-card__canceled-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    margin-top: 0.25rem;
+    color: var(--brown);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.order-card__canceled-link:hover {
+    color: var(--brown-dark);
+    scale: none;
+}
+
+/* ===================================
+   SIN PEDIDOS EN LA PESTAÑA
+=================================== */
+
+.my-orders-empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+    padding: 3rem 1rem;
+    text-align: center;
+    background: var(--surface);
+    border: 1px dashed var(--line);
+    border-radius: 16px;
+}
+
+.my-orders-empty h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 600;
+}
+
+.my-orders-empty p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--muted);
+}
+
+.my-orders-empty a {
+    margin-top: 0.6rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--brown);
+}
+
+/* ===================================
+   PANTALLAS CHICAS
+=================================== */
+
+@media (max-width: 900px) {
+    .my-orders-head {
+        flex-direction: column;
+    }
+
+    .my-orders-help {
+        width: 100%;
+    }
+
+    .my-orders-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .my-orders-sort {
+        display: flex;
+        justify-content: flex-end;
+    }
+
+    .order-card__body {
+        grid-template-columns: auto 1fr;
+        row-gap: 1rem;
+    }
+
+    .order-card__status {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 560px) {
+    .order-card__body {
+        grid-template-columns: 1fr;
+    }
+
+    .order-card__thumbs {
+        order: 1;
+    }
+
+    .order-card__info {
+        order: 2;
+    }
+
+    .order-card__status {
+        order: 3;
+    }
+}

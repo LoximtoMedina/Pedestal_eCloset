@@ -1,5 +1,5 @@
 // Importación de los hooks de react para manejar el estado local y efectos secundarios
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 
 // Definición de los tres posibles tipos de pantalla que puede devolver el hook
 export type ViewportType = 'mobile' | 'tablet' | 'desktop';
@@ -16,7 +16,7 @@ export function useViewportType({
   tabletMax = 1024,
 }: Breakpoints = {}): ViewportType {
   // Función auxiliar que evalúa el tamaño actual y devuelve 'mobile', 'tablet' o 'desktop'
-  const getViewportType = (): ViewportType => {
+  const getViewportType = useCallback((): ViewportType => {
     // Evita errores si el código se ejecuta en un entorno sin objeto window (ej. SSR)
     if (typeof window === 'undefined') return 'desktop';
 
@@ -34,7 +34,7 @@ export function useViewportType({
 
     // Si no es ni móvil ni tablet, asume pantalla de escritorio ('desktop')
     return 'desktop';
-  };
+  }, [mobileMax, tabletMax]);
 
   // Inicializa el estado con el tipo de pantalla detectado al montar el componente
   const [viewport, setViewport] = useState<ViewportType>(getViewportType);
@@ -69,8 +69,8 @@ export function useViewportType({
       mobileQuery.removeEventListener('change', updateViewport);
       tabletQuery.removeEventListener('change', updateViewport);
     };
-    // Vuelve a suscribirse solo si cambian mobileMax o tabletMax
-  }, [mobileMax, tabletMax]);
+    // Vuelve a suscribirse solo si cambia la función de cálculo (mobileMax o tabletMax)
+  }, [getViewportType, mobileMax, tabletMax]);
 
   // Devuelve el tipo de viewport actual ('mobile' | 'tablet' | 'desktop')
   return viewport;

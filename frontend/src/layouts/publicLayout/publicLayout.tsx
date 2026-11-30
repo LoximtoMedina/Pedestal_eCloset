@@ -20,6 +20,8 @@ function PublicLayout() {
     ...(hasPermission('ecloset.access')
       ? [{ key: 'user', label: 'Mi Usuario', to: '/user/profile' }]
       : []),
+    // pedidos del cliente: disponible para cualquier usuario con sesión
+    { key: 'orders', label: 'Mis pedidos', to: '/shop/my-orders' },
     ...(hasPermission('ecloset.access')
       ? [{ key: 'ecloset', label: 'Mi eCloset', to: '/ecloset/try-on' }]
       : []),

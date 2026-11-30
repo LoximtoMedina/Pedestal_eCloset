@@ -59,11 +59,11 @@ import Suppliers from '../pages/purchases/suppliers/suppliers'
 import Cart from '../pages/shop/cart/cart';
 import Catalog from '../pages/shop/catalog/catalog'; 
 import CheckOut from '../pages/shop/checkout/checkout'
+import MyOrders from '../pages/shop/myOrders/myOrders';
 import ProductDetail from '../pages/shop/productDetail/productDetail'
 
 // Ruta de User
 import Profile from '../pages/user/profile/profile';
-import MyOrders from '../pages/user/myOrders/myOrders';
 
 
 /* ==========================================================================
@@ -151,18 +151,18 @@ function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         {/* Rutas que UTILIZAN el LAYOUT PÚBLICO y que NECESITAN una SESIÓN ACTIVA */}
         <Route element={<PublicLayout />}>
+          {/* Shop */}
+          <Route path="/shop/cart" element={<Cart />} />
+          <Route path="/shop/cart/checkout" element={<CheckOut />} />
+          <Route path="/shop/my-orders" element={<MyOrders />} />
+
           {/* eCloset */}
           <Route path="/ecloset/model-poses" element={<ModelPoses />} />
           <Route path="/ecloset/outfit-planner" element={<OutfitPlanner />} />
           <Route path="/ecloset/try-on" element={<TryOn />} />
 
           {/* User */}
-          <Route path="/user/my-orders" element={<MyOrders />} />
           <Route path="/user/profile" element={<Profile />} />
-
-          {/* Shop */}
-          <Route path="/shop/cart" element={<Cart />} />
-          <Route path="/shop/cart/checkout" element={<CheckOut />} />
         </Route>
 
         {/* Rutas que UTILIZAN el LAYOUT de DASHBOARD y que NECESITAN una SESIÓN ACTIVA */}
