@@ -18,18 +18,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconTicket,
-  IconTrash,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './coupons.css';
 
 /* ==========================================================================
@@ -96,30 +87,6 @@ const initialCoupons: CouponRow[] = [
   { id: 'cp-6', code: 'VERANO15', description: 'Promoción de temporada pasada', kind: 'Porcentaje', value: 15, minPurchase: 500, usageLimit: 400, used: 388, startsAt: '2025-05-01', expiresAt: '2025-08-31' },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const promotionsNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Promociones',
-    icon: IconTicket,
-    initiallyOpened: true,
-    links: [
-      { label: 'Cupones', link: '/promotions/coupons' },
-      { label: 'Descuentos', link: '/promotions/discounts' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -142,7 +109,7 @@ const emptyCoupon: CouponRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Coupons() {
-  useLayoutNavItems(promotionsNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<CouponRow[]>(initialCoupons);
   const [search, setSearch] = useState('');

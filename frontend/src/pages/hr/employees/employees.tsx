@@ -18,18 +18,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconTrash,
-  IconUsers,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './employees.css';
 
 /* ==========================================================================
@@ -112,30 +103,6 @@ const initialEmployees: EmployeeRow[] = [
   { id: 'em-8', code: 'EMP-008', name: 'Iván Robles', role: 'Asesor de ventas', area: 'Ventas', store: 'Tienda Galerías', email: 'ivan.robles@pedestal.com', hiredAt: '2025-04-21', salary: 11500, status: 'Baja' },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const hrNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Recursos Humanos',
-    icon: IconUsers,
-    initiallyOpened: true,
-    links: [
-      { label: 'Empleados', link: '/hr/employees' },
-      { label: 'Nómina', link: '/hr/pay-roll' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -158,7 +125,7 @@ const emptyEmployee: EmployeeRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Employees() {
-  useLayoutNavItems(hrNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<EmployeeRow[]>(initialEmployees);
   const [search, setSearch] = useState('');

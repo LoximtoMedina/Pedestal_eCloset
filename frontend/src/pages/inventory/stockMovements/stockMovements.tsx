@@ -21,15 +21,12 @@ import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconArrowsExchange,
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
   IconPlus,
   IconSearch,
   IconSettings,
 } from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './stockMovements.css';
 
 /* ==========================================================================
@@ -112,22 +109,6 @@ const initialMovements: StockMovement[] = [
   { id: 'mv-8', date: '2026-11-26 18:02', type: 'Ajuste', product: 'Playera Essential', sku: 'SKU-PE-NEG-S', quantity: -4, origin: 'Tienda Centro', destination: '—', responsible: 'Sofía Castellanos', reference: 'AJU-031' },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const inventoryNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    initiallyOpened: true,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Formulario vacío que se usa al abrir el registro de movimiento.
 const emptyDraft: MovementDraft = {
   type: 'Entrada',
@@ -174,7 +155,7 @@ const quantityLabel = (movement: StockMovement) =>
    5. COMPONENTE PRINCIPAL
    ========================================================================== */
 function StockMovements() {
-  useLayoutNavItems(inventoryNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [movements, setMovements] = useState<StockMovement[]>(initialMovements);
   const [search, setSearch] = useState('');

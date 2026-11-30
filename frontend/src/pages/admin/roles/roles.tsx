@@ -21,18 +21,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconSitemap,
-  IconTrash,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './roles.css';
 
 /* ==========================================================================
@@ -113,31 +104,6 @@ const initialRoles: RoleRow[] = [
   { id: 'ro-6', name: 'Customer', description: 'Cliente con cuenta web: solo ve y gestiona lo propio', level: 9, scope: 'Propio', permissions: ['person.read', 'person.update', 'catalog.read', 'sales.create', 'sales.read', ...buildPermissions(['closet'])], accounts: 128, active: true },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const adminNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Administración',
-    icon: IconSitemap,
-    initiallyOpened: true,
-    links: [
-      { label: 'Áreas', link: '/admin/areas' },
-      { label: 'Tiendas', link: '/admin/stores' },
-      { label: 'Roles', link: '/admin/roles' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -158,7 +124,7 @@ const emptyRole: RoleRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Roles() {
-  useLayoutNavItems(adminNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<RoleRow[]>(initialRoles);
   const [search, setSearch] = useState('');

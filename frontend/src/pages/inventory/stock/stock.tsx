@@ -18,15 +18,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconAdjustments,
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconSearch,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconAdjustments, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './stock.css';
 
 /* ==========================================================================
@@ -93,22 +87,6 @@ const initialStock: StockRow[] = [
   { id: 'st-9', sku: 'SKU-SG-GRI-M', product: 'Sudadera Graphic', size: 'M', color: 'Gris', store: 'Tienda Centro', available: 0, reserved: 0, min: 6 },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const inventoryNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    initiallyOpened: true,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -117,7 +95,7 @@ const toNumber = (value: string | number) =>
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Stock() {
-  useLayoutNavItems(inventoryNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<StockRow[]>(initialStock);
   const [search, setSearch] = useState('');

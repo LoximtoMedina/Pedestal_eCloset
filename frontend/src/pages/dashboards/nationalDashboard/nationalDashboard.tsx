@@ -1,18 +1,13 @@
 /* ==========================================================================
    1. DEPENDENCIAS DEL DASHBOARD NACIONAL
    ========================================================================== */
-import {
-  IconBuildingStore,
-  IconChartBar,
-  IconGauge,
-  IconPackage,
-} from '@tabler/icons-react';
+
 import { Badge, Group, Paper, Progress, Table, Text, Title } from '@mantine/core';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './nationalDashboard.css';
 
 /* ==========================================================================
@@ -59,35 +54,12 @@ const topStoreRows: TopStoreRow[] = [
 ];
 
 // Secciones que la vista inyecta en la barra lateral del dashboard.
-const nationalDashboardSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Dashboards',
-    icon: IconChartBar,
-    initiallyOpened: true,
-    links: [
-      { label: 'Tienda', link: '/dashboards/store' },
-      { label: 'Área', link: '/dashboards/area' },
-      { label: 'Nacional', link: '/dashboards/national' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
 
 /* ==========================================================================
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function NationalDashboard() {
-  useLayoutNavItems(nationalDashboardSections);
+  useLayoutNavItems(dashboardNavSections);
 
   // Paneles apilados de la columna derecha: meta nacional y ranking de tiendas.
   const secondaryPaneItems: SplitterPaneConfig[] = [

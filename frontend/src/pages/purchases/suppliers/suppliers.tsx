@@ -20,18 +20,14 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
   IconPencil,
   IconPlus,
   IconSearch,
-  IconShoppingCart,
   IconTrash,
   IconTruckDelivery,
 } from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './suppliers.css';
 
 /* ==========================================================================
@@ -74,30 +70,6 @@ const initialSuppliers: SupplierRow[] = [
   { id: 'sp-6', name: 'Hilos del Valle', contact: 'Pedro Ortiz', email: 'info@hilosdelvalle.mx', phone: '555 611 9042', category: 'Textiles', leadTime: 10, orders: 12, active: true },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const purchasesNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Compras',
-    icon: IconShoppingCart,
-    initiallyOpened: true,
-    links: [
-      { label: 'Órdenes de compra', link: '/purchases/purchase-orders' },
-      { label: 'Proveedores', link: '/purchases/suppliers' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -119,7 +91,7 @@ const emptySupplier: SupplierRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Suppliers() {
-  useLayoutNavItems(purchasesNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<SupplierRow[]>(initialSuppliers);
   const [search, setSearch] = useState('');

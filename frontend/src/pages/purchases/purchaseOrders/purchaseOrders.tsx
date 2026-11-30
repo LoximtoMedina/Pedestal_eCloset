@@ -18,19 +18,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconShoppingCart,
-  IconTruck,
-  IconTrash,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTruck, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './purchaseOrders.css';
 
 /* ==========================================================================
@@ -101,30 +91,6 @@ const initialOrders: PurchaseOrderRow[] = [
   { id: 'po-6', folio: 'OC-2025-0143', supplier: 'Textiles Andinos', store: 'Tienda Centro', items: 120, total: 18900, expectedAt: '2025-11-10', status: 'Cancelada' },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const purchasesNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Compras',
-    icon: IconShoppingCart,
-    initiallyOpened: true,
-    links: [
-      { label: 'Órdenes de compra', link: '/purchases/purchase-orders' },
-      { label: 'Proveedores', link: '/purchases/suppliers' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -148,7 +114,7 @@ const emptyOrder: PurchaseOrderRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function PurchaseOrders() {
-  useLayoutNavItems(purchasesNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<PurchaseOrderRow[]>(initialOrders);
   const [search, setSearch] = useState('');

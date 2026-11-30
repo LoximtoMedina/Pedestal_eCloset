@@ -1,15 +1,9 @@
-import {
-  IconBuildingStore,
-  IconChartBar,
-  IconGauge,
-  IconPackage,
-} from '@tabler/icons-react';
 import { Badge, Group, Progress, Table, Text, Title } from '@mantine/core';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './areaDashboard.css';
 
 // Define la estructura de cada fila en la tabla de rendimiento por tienda.
@@ -47,38 +41,11 @@ const areaStoresData: StorePerformanceRow[] = [
 ];
 
 // Define las secciones de navegación que la vista inyecta en la barra lateral.
-const dashboardSideBarSections: SideBarSection[] = [
-  {
-    label: 'Resumen General',
-    icon: IconGauge,
-    link: '/dashboard',
-  },
-  {
-    label: 'Dashboards',
-    icon: IconChartBar,
-    initiallyOpened: true,
-    links: [
-      { label: 'Tienda', link: '/dashboards/store' },
-      { label: 'Área', link: '/dashboards/area' },
-      { label: 'Nacional', link: '/dashboards/national' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    link: '/inventory/stock',
-  },
-  {
-    label: 'Punto de Venta',
-    icon: IconBuildingStore,
-    link: '/pos',
-  },
-];
 
 // Renderiza la vista de Dashboard de Área utilizando contenedores divididos redimensionables.
 function AreaDashboard() {
   // Sincroniza los enlaces de navegación de esta vista con el DashboardLayout padre.
-  useLayoutNavItems(dashboardSideBarSections);
+  useLayoutNavItems(dashboardNavSections);
 
   // Configura los paneles secundarios (apilados verticalmente) de la columna derecha.
   const secondaryPaneItems: SplitterPaneConfig[] = [

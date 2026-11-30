@@ -19,17 +19,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconTrash,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './racks.css';
 
 /* ==========================================================================
@@ -99,22 +91,6 @@ const emptyDraft: RackDraft = {
   status: 'Activa',
 };
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const inventoryNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    initiallyOpened: true,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 /* ==========================================================================
    4. AYUDANTES DE CÁLCULO
    ========================================================================== */
@@ -131,7 +107,7 @@ const occupancyPercent = (rack: Rack) =>
    5. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Racks() {
-  useLayoutNavItems(inventoryNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [racks, setRacks] = useState<Rack[]>(initialRacks);
   const [search, setSearch] = useState('');

@@ -20,18 +20,9 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-  IconBuildingStore,
-  IconGauge,
-  IconPackage,
-  IconPencil,
-  IconPlus,
-  IconSearch,
-  IconSitemap,
-  IconTrash,
-} from '@tabler/icons-react';
-import type { SideBarSection } from '../../../components/sideBar/sideBar';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { dashboardNavSections } from '../../../navigation/dashboardNavigation';
 import './areas.css';
 
 /* ==========================================================================
@@ -67,31 +58,6 @@ const initialAreas: WorkAreaRow[] = [
   { id: 'ar-6', name: 'Zona Bajío', description: 'Expansión planeada para el próximo ejercicio', manager: 'Héctor Palma', stores: 0, employees: 0, registeredAt: '2024-05-02', active: false },
 ];
 
-// Secciones que esta página inyecta en la barra lateral del dashboard.
-const adminNavSections: SideBarSection[] = [
-  { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
-  {
-    label: 'Administración',
-    icon: IconSitemap,
-    initiallyOpened: true,
-    links: [
-      { label: 'Áreas', link: '/admin/areas' },
-      { label: 'Tiendas', link: '/admin/stores' },
-      { label: 'Roles', link: '/admin/roles' },
-    ],
-  },
-  {
-    label: 'Inventario',
-    icon: IconPackage,
-    links: [
-      { label: 'Estanterías', link: '/inventory/racks' },
-      { label: 'Stock', link: '/inventory/stock' },
-      { label: 'Movimientos', link: '/inventory/stock-movement' },
-    ],
-  },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos' },
-];
-
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
@@ -112,7 +78,7 @@ const emptyArea: WorkAreaRow = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Areas() {
-  useLayoutNavItems(adminNavSections);
+  useLayoutNavItems(dashboardNavSections);
 
   const [rows, setRows] = useState<WorkAreaRow[]>(initialAreas);
   const [search, setSearch] = useState('');
