@@ -1,0 +1,68 @@
+/* Contenedor principal de la página dentro del área de trabajo del dashboard */
+.areasPage {
+  padding: 1.5rem;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Encabezado de la página */
+.areasPageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/* Rejilla de indicadores rápidos */
+.areasStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Cada tarjeta de indicador */
+.areasStatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* Barra de filtros encima de la tabla */
+.areasFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+/* El buscador crece y deja sitio al selector */
+.areasSearch {
+  flex: 1 1 260px;
+}
+
+/* Desplazamiento horizontal de la tabla en pantallas angostas */
+.areasTableWrap {
+  overflow-x: auto;
+}
+
+/* Ajustes para tablet y móvil */
+@media (max-width: 900px) {
+  .areasStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .areasPage {
+    padding: 1rem;
+  }
+
+  .areasFilters > * {
+    flex: 1 1 100%;
+  }
+}

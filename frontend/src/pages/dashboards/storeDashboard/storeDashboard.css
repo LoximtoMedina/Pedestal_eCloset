@@ -1,0 +1,82 @@
+/* Contenedor exterior que da margen respirable dentro del <main> de DashboardLayout */
+.storeDashboardContainer {
+  padding: 1rem;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Estructura interna estándar para el contenido de cada panel */
+.storePaneSection {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* Rejilla de indicadores rápidos dentro del panel principal */
+.storeStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Cada tarjeta de indicador */
+.storeStatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* Fila de métricas secundarias debajo de la meta */
+.storeKpiRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+/* Desplazamiento horizontal de las tablas en paneles angostos */
+.storeTableWrap {
+  overflow-x: auto;
+}
+
+/* Tarjeta interna para los avisos del turno */
+.storeAlertCard {
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+  border-radius: var(--mantine-radius-sm);
+  border-left: 3px solid var(--mantine-color-blue-6);
+  background-color: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6));
+}
+
+/* Color del borde según la prioridad del aviso */
+.storeAlertCard--danger {
+  border-left-color: var(--mantine-color-red-6);
+}
+
+.storeAlertCard--warning {
+  border-left-color: var(--mantine-color-orange-6);
+}
+
+.storeAlertCard--info {
+  border-left-color: var(--mantine-color-blue-6);
+}
+
+/* Ajustes para tablet y móvil */
+@media (max-width: 900px) {
+  .storeStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .storeDashboardContainer {
+    padding: 0.5rem;
+  }
+
+  .storeKpiRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,66 @@
+/* Contenedor exterior que da margen respirable dentro del <main> de DashboardLayout */
+.nationalDashboardContainer {
+  padding: 1rem;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Estructura interna estándar para el contenido de cada panel */
+.nationalPaneSection {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* Rejilla de indicadores nacionales dentro del panel principal */
+.nationalStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Cada tarjeta de indicador */
+.nationalStatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* Fila de métricas secundarias debajo de la meta */
+.nationalKpiRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+/* Desplazamiento horizontal de la tabla en paneles angostos */
+.nationalTableWrap {
+  overflow-x: auto;
+}
+
+/* Bloque del ranking de tiendas destacadas */
+.nationalRankRow {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-5));
+}
+
+/* Ajustes para tablet y móvil */
+@media (max-width: 900px) {
+  .nationalStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .nationalDashboardContainer {
+    padding: 0.5rem;
+  }
+
+  .nationalKpiRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
