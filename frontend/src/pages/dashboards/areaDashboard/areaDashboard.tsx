@@ -51,7 +51,7 @@ const dashboardSideBarSections: SideBarSection[] = [
   {
     label: 'Resumen General',
     icon: IconGauge,
-    link: '/dashboards',
+    link: '/dashboard',
   },
   {
     label: 'Dashboards',
@@ -66,7 +66,7 @@ const dashboardSideBarSections: SideBarSection[] = [
   {
     label: 'Inventario',
     icon: IconPackage,
-    link: '/inventory',
+    link: '/inventory/stock',
   },
   {
     label: 'Punto de Venta',
