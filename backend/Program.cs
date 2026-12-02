@@ -9,7 +9,7 @@ using Pedestal.Api.Features.Auth;
 using Pedestal.Api.Features.Shop;
 // Descomentar conforme se creen sus clases:
 using Pedestal.Api.Features.Admin;
-// using Pedestal.Api.Features.Dashboards;
+using Pedestal.Api.Features.Dashboards;
 // using Pedestal.Api.Features.Ecloset;
 using Pedestal.Api.Features.Hr;
 using Pedestal.Api.Features.Inventory;
@@ -75,7 +75,7 @@ builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
 // Descomentar conforme se creen sus clases:
 builder.Services.AddScoped<AdminService>();
-// builder.Services.AddScoped<DashboardsService>();
+builder.Services.AddScoped<DashboardsService>();
 // builder.Services.AddScoped<EclosetService>();
 builder.Services.AddScoped<HrService>();
 builder.Services.AddScoped<InventoryService>();
