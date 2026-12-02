@@ -29,7 +29,7 @@ public partial class Employee
 
     public virtual Person Person { get; set; } = null!;
 
-    public virtual PositionHistorial? PositionHistorial { get; set; }
+    public virtual ICollection<PositionHistorial> PositionHistorials { get; set; } = new List<PositionHistorial>();
 
     public virtual ICollection<PurchaseOrder> PurchaseOrders { get; set; } = new List<PurchaseOrder>();
 
