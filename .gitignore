@@ -34,3 +34,4 @@ appsettings.Development.json
 [Ll]og/
 [Ll]ogs/
 *.pfx
+.env
