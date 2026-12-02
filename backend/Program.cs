@@ -68,6 +68,8 @@ builder.Services.AddScoped<AuditService>();
 // --- Reglas compartidas entre features (cupones y stock para Shop, Pos y User) ---
 builder.Services.AddScoped<CouponValidator>();
 builder.Services.AddScoped<StockRules>();
+builder.Services.AddScoped<BillCalculator>();
+builder.Services.AddScoped<PaymentRules>();
 // --- Servicios por feature (Scoped por petición HTTP) ---
 builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
