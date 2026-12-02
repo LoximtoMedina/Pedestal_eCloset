@@ -14,6 +14,13 @@ namespace Pedestal.Api.Features.Inventory;
 /// </summary>
 public sealed class InventoryService
 {
+    // Zonas permitidas por la restricción CK_Rack_Zone del esquema.
+    private static readonly HashSet<string> AllowedZones =
+        new(StringComparer.OrdinalIgnoreCase) { "WAREHOUSE", "POS" };
+
+    // Motivo por defecto del ADJUST que genera una asignación directa de stock.
+    private const string DefaultAdjustReason = "Ajuste manual de stock";
+
     private readonly PedestalDbContext _db;
     private readonly AuditService _audit;
 
@@ -115,6 +122,13 @@ public sealed class InventoryService
             return ServiceResult<RackDto>.Fail(403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
         }
 
+        var zone = dto.Zone.Trim().ToUpperInvariant();
+        if (!AllowedZones.Contains(zone))
+        {
+            return ServiceResult<RackDto>.Fail(
+                400, "Zona inválida", "La zona del estante debe ser WAREHOUSE o POS.");
+        }
+
         var rackNumber = dto.RackNumber.Trim();
 
         // Un estante se identifica por tienda + número.
@@ -130,7 +144,7 @@ public sealed class InventoryService
         {
             StoreId = dto.StoreId,
             RackNumber = rackNumber,
-            Zone = dto.Zone.Trim(),
+            Zone = zone,
             Name = string.IsNullOrWhiteSpace(dto.Name) ? null : dto.Name.Trim(),
             Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
             RegistrationDate = DateTime.UtcNow,
@@ -186,6 +200,13 @@ public sealed class InventoryService
                 400, "Tienda inválida", "Un estante no puede cambiar de tienda; usa un movimiento TRANSFER.");
         }
 
+        var zone = dto.Zone.Trim().ToUpperInvariant();
+        if (!AllowedZones.Contains(zone))
+        {
+            return ServiceResult<RackDto>.Fail(
+                400, "Zona inválida", "La zona del estante debe ser WAREHOUSE o POS.");
+        }
+
         var rackNumber = dto.RackNumber.Trim();
 
         var duplicated = await _db.Racks.AnyAsync(other =>
@@ -199,7 +220,7 @@ public sealed class InventoryService
         var previous = new { rack.RackNumber, rack.Zone, rack.Name };
 
         rack.RackNumber = rackNumber;
-        rack.Zone = dto.Zone.Trim();
+        rack.Zone = zone;
         rack.Name = string.IsNullOrWhiteSpace(dto.Name) ? null : dto.Name.Trim();
         rack.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
 
@@ -575,7 +596,7 @@ public sealed class InventoryService
         return ServiceResult<List<LowStockItemDto>>.Ok(items);
     }
 
-    /// <summary>Fija la cantidad de una variante en un cubículo y deja el ajuste auditado.</summary>
+    /// <summary>Fija la cantidad de una variante en un cubículo y registra el ADJUST del cambio.</summary>
     public async Task<ServiceResult<StockLocationDto>> AssignStockAsync(
         StockAssignDto dto, ClaimsPrincipal user, CancellationToken ct = default)
     {
@@ -628,12 +649,32 @@ public sealed class InventoryService
             row.UpdatedAt = now;
         }
 
+        // El ajuste se registra además como movimiento ADJUST, no solo como auditoría.
+        var difference = dto.Quantity - previousQuantity;
+        if (difference != 0)
+        {
+            _db.StockMovements.Add(new StockMovement
+            {
+                MovementType = "ADJUST",
+                ClotheVariantId = dto.ClotheVariantId,
+                Quantity = Math.Abs(difference),
+                FromStoreId = difference < 0 ? cubicle.StoreId : null,
+                FromCubicleId = difference < 0 ? dto.CubicleId : null,
+                ToStoreId = difference > 0 ? cubicle.StoreId : null,
+                ToCubicleId = difference > 0 ? dto.CubicleId : null,
+                Reason = string.IsNullOrWhiteSpace(dto.Reason) ? DefaultAdjustReason : dto.Reason.Trim(),
+                EmployeeId = user.GetEmployeeId(),
+                RegistrationDate = now,
+                Active = true
+            });
+        }
+
         _audit.Log(
             nameof(ClothesInCubicle),
             "UPDATE",
             $"{dto.CubicleId}-{dto.ClotheVariantId}",
             user.GetAccountId(),
-            new { dto.CubicleId, dto.ClotheVariantId, Quantity = dto.Quantity },
+            new { dto.CubicleId, dto.ClotheVariantId, Quantity = dto.Quantity, Difference = difference },
             new { Quantity = previousQuantity });
 
         await _db.SaveChangesAsync(ct);

@@ -107,6 +107,10 @@ public sealed class StockAssignDto
 
     [Required, Range(0, int.MaxValue)]
     public int Quantity { get; set; }
+
+    /// <summary>Motivo del ajuste que se guarda en el StockMovement ADJUST.</summary>
+    [StringLength(250)]
+    public string? Reason { get; set; }
 }
 
 /// <summary>Movimiento de inventario ya registrado.</summary>
