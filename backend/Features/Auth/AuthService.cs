@@ -5,23 +5,13 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Data.Entities;
 using Pedestal.Api.Features.Auth.Dtos;
 using DbUser = Pedestal.Api.Data.Entities.User;
 
 namespace Pedestal.Api.Features.Auth;
-
-public sealed record ServiceResult<T>(
-    bool IsSuccess,
-    int StatusCode,
-    string? ErrorTitle,
-    string? ErrorDetail,
-    T? Data = default)
-{
-    public static ServiceResult<T> Ok(T data, int statusCode = 200) => new(true, statusCode, null, null, data);
-    public static ServiceResult<T> Fail(int statusCode, string title, string detail) => new(false, statusCode, title, detail);
-}
 
 public sealed class AuthService
 {

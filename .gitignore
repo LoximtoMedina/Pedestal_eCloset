@@ -35,3 +35,7 @@ appsettings.Development.json
 [Ll]ogs/
 *.pfx
 .env
+
+# Postman: workspace local, no se versiona
+.postman/
+postman/

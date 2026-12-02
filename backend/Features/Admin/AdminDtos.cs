@@ -1,6 +1,113 @@
-﻿namespace Pedestal.Api.Features.Admin
+using System.ComponentModel.DataAnnotations;
+
+namespace Pedestal.Api.Features.Admin.Dtos;
+
+/// <summary>Fila del listado de áreas: incluye cantidad de tiendas y jefe del área.</summary>
+public sealed class AreaListItemDto
 {
-    public class AdminDtos
-    {
-    }
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public int StoreCount { get; set; }
+    public string? ManagerName { get; set; }
+    public bool Active { get; set; }
+    public DateTime RegistrationDate { get; set; }
+}
+
+/// <summary>Datos para crear o editar un área.</summary>
+public sealed class AreaUpsertDto
+{
+    [Required, StringLength(100)]
+    public string Name { get; set; } = string.Empty;
+
+    [StringLength(250)]
+    public string? Description { get; set; }
+}
+
+/// <summary>Fila del listado de tiendas.</summary>
+public sealed class StoreListItemDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Direction { get; set; }
+    public string StoreType { get; set; } = string.Empty;
+    public int WorkAreaId { get; set; }
+    public string WorkAreaName { get; set; } = string.Empty;
+    public bool Active { get; set; }
+}
+
+/// <summary>Detalle de una tienda, con sus fechas de registro.</summary>
+public sealed class StoreDetailDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Direction { get; set; }
+    public string StoreType { get; set; } = string.Empty;
+    public int WorkAreaId { get; set; }
+    public string WorkAreaName { get; set; } = string.Empty;
+    public bool Active { get; set; }
+    public DateTime RegistrationDate { get; set; }
+    public DateTime? UpdatedAt { get; set; }
+}
+
+/// <summary>Datos para crear o editar una tienda.</summary>
+public sealed class StoreUpsertDto
+{
+    [Required, StringLength(100)]
+    public string Name { get; set; } = string.Empty;
+
+    [StringLength(200)]
+    public string? Direction { get; set; }
+
+    /// <summary>PHYSICAL, WAREHOUSE o VIRTUAL (restricción de la tabla Store).</summary>
+    [Required, StringLength(20)]
+    public string StoreType { get; set; } = string.Empty;
+
+    [Required, Range(1, int.MaxValue)]
+    public int WorkAreaId { get; set; }
+}
+
+/// <summary>Permiso del catálogo de seguridad.</summary>
+public sealed class PermissionDto
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string Module { get; set; } = string.Empty;
+    public string ActionType { get; set; } = string.Empty;
+}
+
+/// <summary>Rol con la matriz de permisos que tiene asignada.</summary>
+public sealed class RoleDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public int HierarchyLevel { get; set; }
+    public string ScopeType { get; set; } = string.Empty;
+    public bool Active { get; set; }
+    public List<PermissionDto> Permissions { get; set; } = [];
+}
+
+/// <summary>Nueva matriz de permisos de un rol (reemplaza la anterior).</summary>
+public sealed class RolePermissionsUpdateDto
+{
+    [Required]
+    public List<int> PermissionIds { get; set; } = [];
+}
+
+/// <summary>Rol que se asigna o se quita a una cuenta.</summary>
+public sealed class AssignRoleDto
+{
+    [Required, Range(1, int.MaxValue)]
+    public int RoleId { get; set; }
+}
+
+/// <summary>Rol efectivo de una cuenta (GET api/admin/accounts/{id}/roles).</summary>
+public sealed class AccountRoleDto
+{
+    public int RoleId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int HierarchyLevel { get; set; }
+    public string ScopeType { get; set; } = string.Empty;
+    public DateTime RegistrationDate { get; set; }
 }

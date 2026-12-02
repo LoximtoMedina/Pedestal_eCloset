@@ -980,8 +980,9 @@ public partial class PedestalDbContext : DbContext
             entity.Property(e => e.StoreId).HasColumnName("Store_Id");
             entity.Property(e => e.WorkAreaId).HasColumnName("WorkArea_Id");
 
-            entity.HasOne(d => d.Employee).WithOne(p => p.PositionHistorial)
-                .HasForeignKey<PositionHistorial>(d => d.EmployeeId)
+            // El empleado guarda un historial de asignaciones: la vigente es la que no tiene LastDate.
+            entity.HasOne(d => d.Employee).WithMany(p => p.PositionHistorials)
+                .HasForeignKey(d => d.EmployeeId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_PositionHistorial_Employee");
 

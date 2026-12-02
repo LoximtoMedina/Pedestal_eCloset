@@ -1,21 +1,24 @@
-using System.Text;
+﻿using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Features.Auth;
 using Pedestal.Api.Features.Shop;
 // Descomentar conforme se creen sus clases:
-// using Pedestal.Api.Features.Admin;
-// using Pedestal.Api.Features.Dashboards;
+using Pedestal.Api.Features.Admin;
+using Pedestal.Api.Features.Dashboards;
 // using Pedestal.Api.Features.Ecloset;
-// using Pedestal.Api.Features.Hr;
-// using Pedestal.Api.Features.Inventory;
-// using Pedestal.Api.Features.Pos;
-// using Pedestal.Api.Features.Promotions;
-// using Pedestal.Api.Features.Purchases;
-// using Pedestal.Api.Features.User;
+using Pedestal.Api.Features.Hr;
+using Pedestal.Api.Features.Inventory;
+using Pedestal.Api.Features.Pos;
+using Pedestal.Api.Features.Promotions;
+using Pedestal.Api.Features.Purchases;
+using Pedestal.Api.Features.User;
 using Pedestal.Api.Infrastructure.Storage;
+using Pedestal.Api.Rules;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,21 +58,31 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         };
     });
 
+// --- Autorización por permiso: cada [Authorize(Policy = "inventory.read")]
+//     exige el claim "permission" que emite AuthService al iniciar sesión ---
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddScoped<AuditService>();
 
+// --- Reglas compartidas entre features (cupones y stock para Shop, Pos y User) ---
+builder.Services.AddScoped<CouponValidator>();
+builder.Services.AddScoped<StockRules>();
+builder.Services.AddScoped<BillCalculator>();
+builder.Services.AddScoped<PaymentRules>();
 // --- Servicios por feature (Scoped por petición HTTP) ---
 builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
 // Descomentar conforme se creen sus clases:
-// builder.Services.AddScoped<AdminService>();
-// builder.Services.AddScoped<DashboardsService>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<DashboardsService>();
 // builder.Services.AddScoped<EclosetService>();
-// builder.Services.AddScoped<HrService>();
-// builder.Services.AddScoped<InventoryService>();
-// builder.Services.AddScoped<PosService>();
-// builder.Services.AddScoped<PromotionsService>();
-// builder.Services.AddScoped<PurchasesService>();
-// builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<HrService>();
+builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<PosService>();
+builder.Services.AddScoped<PromotionsService>();
+builder.Services.AddScoped<PurchasesService>();
+builder.Services.AddScoped<UserService>();
 
 // --- Infraestructura: almacenamiento de imágenes (Cloudinary) ---
 builder.Services.Configure<CloudinaryOptions>(
