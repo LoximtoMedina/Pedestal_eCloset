@@ -9301,4 +9301,38 @@ SELECT t.name AS Tabla, SUM(p.rows) AS Filas
 FROM sys.tables t
 JOIN sys.partitions p ON p.object_id = t.object_id AND p.index_id IN (0, 1)
 GROUP BY t.name
-ORDER BY Filas;
+
+-- =============================
+-- 5.18 Cuenta administradora con todos los permisos
+-- =============================
+-- Credenciales de arranque para un entorno nuevo (contenedor):
+--   Usuario:    admin
+--   Correo:     admin@pedestal.hn
+--   Contraseña: Pedestal.Admin2026
+-- El hash se generó con PasswordHasher<string> usando el nombre de usuario como salt,
+-- igual que lo hace AuthService; las cuentas sembradas de arriba tienen un hash de relleno.
+-- Person y Account tienen índices únicos filtrados, así que el INSERT exige estas opciones.
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Account WHERE Username = N'admin')
+BEGIN
+    DECLARE @adminPersonId INT;                                                           -- Persona dueña de la cuenta admin
+
+    INSERT INTO dbo.Person (DocumentId, FirstName, FirstSurname, Email, RegistrationDate, Active)
+    VALUES (N'ADMIN-0001', N'Administrador', N'Pedestal', N'admin@pedestal.hn', SYSUTCDATETIME(), 1);
+
+    SET @adminPersonId = SCOPE_IDENTITY();
+
+    INSERT INTO dbo.Phones (Phone, Person_Id, RegistrationDate, Active)
+    VALUES (N'+504 2200-0000', @adminPersonId, SYSUTCDATETIME(), 1);
+
+    INSERT INTO dbo.Account (Person_Id, Username, PasswordHash, IsLocked, FailedAttempts, RegistrationDate, Active)
+    VALUES (@adminPersonId, N'admin', N'AQAAAAIAAYagAAAAEKYKDDg12ON14agaXAKBxfhLpNJhX4FGDzYU2Pa3qIvvnDPrhs7mIb6Qoip3ftq6sA==', 0, 0, SYSUTCDATETIME(), 1);
+
+    -- Rol Admin (Id 1): trae los 44 permisos, así que el token habilita todos los endpoints.
+    INSERT INTO dbo.AccountRole (Account_Id, Role_Id, RegistrationDate)
+    VALUES (SCOPE_IDENTITY(), 1, SYSUTCDATETIME());
+END
+GO
