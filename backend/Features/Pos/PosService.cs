@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Pedestal.Api.Common;
 using Pedestal.Api.Data;
@@ -11,13 +11,19 @@ namespace Pedestal.Api.Features.Pos;
 public sealed class PosService
 {
     private readonly PedestalDbContext _db;
-    private readonly CouponValidator _couponValidator;
+    private readonly BillCalculator _billCalculator;
+    private readonly PaymentRules _paymentRules;
     private readonly StockRules _stockRules;
 
-    public PosService(PedestalDbContext db, CouponValidator couponValidator, StockRules stockRules)
+    public PosService(
+        PedestalDbContext db,
+        BillCalculator billCalculator,
+        PaymentRules paymentRules,
+        StockRules stockRules)
     {
         _db = db;
-        _couponValidator = couponValidator;
+        _billCalculator = billCalculator;
+        _paymentRules = paymentRules;
         _stockRules = stockRules;
     }
 
@@ -346,6 +352,11 @@ public sealed class PosService
         }, StatusCodes.Status201Created);
     }
 
+    /// <summary>
+    /// Venta en tienda: exige turno abierto, calcula con BillCalculator (descuentos
+    /// vigentes, cupón e IVA), valida los pagos con PaymentRules (permite mixto),
+    /// descuenta stock de la tienda y devuelve los datos del recibo.
+    /// </summary>
     public async Task<ServiceResult<ReceiptDto>> CreateBillAsync(
         ClaimsPrincipal user, PosSaleRequestDto dto, CancellationToken ct = default)
     {
@@ -385,133 +396,52 @@ public sealed class PosService
             customerPersonId = fallbackPersonId;
         }
 
-        var activeTax = await _db.Taxes
-            .AsNoTracking()
-            .Where(t => t.Active)
-            .OrderBy(t => t.Id)
-            .FirstOrDefaultAsync(ct);
-        var taxRate = activeTax is not null ? activeTax.Percentage / 100m : 0.15m;
+        // BillDetails tiene índice único (Bill_Id, ClotheVariant_Id): una línea por variante.
+        if (dto.Lines.Select(l => l.ClotheVariantId).Distinct().Count() != dto.Lines.Count)
+            return ServiceResult<ReceiptDto>.Fail(400, "Líneas duplicadas",
+                "Cada variante debe aparecer una sola vez; unifica las cantidades en una línea.");
 
         var now = DateTime.UtcNow;
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            decimal subTotal = 0m;
-            decimal discountTotal = 0m;
-            decimal taxTotal = 0m;
-            var receiptLines = new List<ReceiptLineDto>();
-            var pendingDetails = new List<(int VariantId, int Qty, decimal UnitPrice, decimal LineSub, decimal LineDisc, string Sku, string ClotheName)>();
+            var stockLines = dto.Lines
+                .Select(l => new StockRules.StockLine(l.ClotheVariantId, l.Quantity))
+                .ToList();
 
-            foreach (var line in dto.Lines)
-            {
-                var variant = await _db.ClotheVariants
-                    .Include(v => v.Clothe)
-                    .FirstOrDefaultAsync(v => v.Id == line.ClotheVariantId && v.Active, ct);
+            var stock = await _stockRules.EnsureAvailableAsync(storeId, stockLines, ct);
+            if (!stock.IsSuccess)
+                return ServiceResult<ReceiptDto>.Fail(stock.StatusCode, stock.ErrorTitle!, stock.ErrorDetail!);
 
-                if (variant is null || variant.Clothe is null)
-                    return ServiceResult<ReceiptDto>.Fail(404, "Variante no encontrada", $"La variante {line.ClotheVariantId} no existe.");
+            // El primer método de pago decide si el cupón aplica (ApplyDiscounts).
+            var paymentMethodId = dto.Payments[0].PaymentMethodId;
 
-                var cubicles = await _db.ClothesInCubicles
-                    .Include(cic => cic.Cubicle)
-                        .ThenInclude(c => c!.Rack)
-                    .Where(cic => cic.ClotheVariantId == variant.Id &&
-                                  cic.Cubicle != null &&
-                                  cic.Cubicle.Rack != null &&
-                                  cic.Cubicle.Rack.StoreId == storeId &&
-                                  cic.Quantity > 0)
-                    .OrderByDescending(cic => cic.Quantity)
-                    .ToListAsync(ct);
+            // lockCoupon dentro de la transacción para no exceder MaxUses en ventas simultáneas.
+            var calculation = await _billCalculator.CalculateAsync(
+                dto.Lines.Select(l => new BillLineInput(l.ClotheVariantId, l.Quantity)).ToList(),
+                dto.CouponCode,
+                paymentMethodId,
+                shippingCost: 0m,
+                lockCoupon: true,
+                ct);
 
-                var available = cubicles.Sum(c => c.Quantity);
-                if (available < line.Quantity)
-                    return ServiceResult<ReceiptDto>.Fail(409, "Stock insuficiente", $"Stock insuficiente para SKU {variant.Sku} en la tienda.");
+            if (!calculation.IsSuccess)
+                return ServiceResult<ReceiptDto>.Fail(calculation.StatusCode, calculation.ErrorTitle!, calculation.ErrorDetail!);
 
-                var remaining = line.Quantity;
-                foreach (var cub in cubicles)
-                {
-                    if (remaining == 0) break;
-                    var take = Math.Min(cub.Quantity, remaining);
-                    cub.Quantity -= take;
-                    remaining -= take;
+            var billCalculation = calculation.Data!;
 
-                    _db.StockMovements.Add(new StockMovement
-                    {
-                        ClotheVariantId = variant.Id,
-                        FromStoreId = storeId,
-                        FromCubicleId = cub.CubicleId,
-                        EmployeeId = employeeId.Value,
-                        Quantity = take,
-                        MovementType = "OUT",
-                        Reason = "POS_SALE",
-                        RegistrationDate = now,
-                        Active = true
-                    });
-                }
+            // Pagos mixtos permitidos. En tienda no hay usuario web: la tarjeta se
+            // valida por existencia y vigencia (userId null), no por pertenencia.
+            var paymentInputs = dto.Payments
+                .Select(p => new PaymentInput(p.PaymentMethodId, p.Amount, p.PaymentCardId))
+                .ToList();
 
-                var unitPrice = variant.PriceOverride ?? variant.Clothe.BasePrice;
-                var lineSub = Math.Round(unitPrice * line.Quantity, 2);
-                var lineDisc = 0m;
+            var paymentValidation = await _paymentRules.ValidateAsync(
+                paymentInputs, billCalculation.Total, online: false, userId: null, ct);
 
-                subTotal += lineSub;
-                discountTotal += lineDisc;
-
-                // El IVA no se calcula aquí: el cupón reduce la base imponible, así que
-                // primero se valida el cupón y después se aplica el impuesto por línea.
-                pendingDetails.Add((variant.Id, line.Quantity, unitPrice, lineSub, lineDisc, variant.Sku, variant.Clothe.Name));
-            }
-
-            // Cupón: se valida con la regla compartida (Rules/CouponValidator) antes de
-            // cerrar el total; el método de pago del primer pago dice si aplica.
-            CouponValidation? couponValidation = null;
-            var couponTotal = 0m;
-
-            if (!string.IsNullOrWhiteSpace(dto.CouponCode))
-            {
-                var paymentMethodId = dto.Payments.Count > 0 ? dto.Payments[0].PaymentMethodId : (int?)null;
-                couponValidation = await _couponValidator.ValidateAsync(
-                    dto.CouponCode,
-                    subTotal - discountTotal,
-                    paymentMethodId,
-                    ct,
-                    lockCoupon: true);
-
-                if (!couponValidation.IsValid)
-                    return ServiceResult<ReceiptDto>.Fail(409, "Cupón no aplicable", couponValidation.Reason!);
-
-                couponTotal = couponValidation.DiscountAmount;
-            }
-
-            // El cupón reduce la base imponible: se reparte entre las líneas y el IVA se
-            // calcula sobre el monto ya descontado, no se resta después del impuesto.
-            var finalDetails = new List<(int VariantId, int Qty, decimal UnitPrice, decimal LineSub, decimal LineDisc, decimal LineCoupon, decimal LineTax, decimal LineTot, string Sku, string ClotheName)>();
-            var couponPending = couponTotal;
-
-            for (var i = 0; i < pendingDetails.Count; i++)
-            {
-                var d = pendingDetails[i];
-                var isLastLine = i == pendingDetails.Count - 1;
-
-                // Reparto proporcional al subtotal de cada línea; la última absorbe el redondeo.
-                var lineCoupon = isLastLine || subTotal == 0m
-                    ? couponPending
-                    : Math.Round(couponTotal * d.LineSub / subTotal, 2);
-
-                couponPending -= lineCoupon;
-
-                var lineTax = Math.Round((d.LineSub - d.LineDisc - lineCoupon) * taxRate, 2);
-                var lineTot = Math.Round(d.LineSub - d.LineDisc - lineCoupon + lineTax, 2);
-
-                taxTotal += lineTax;
-
-                finalDetails.Add((d.VariantId, d.Qty, d.UnitPrice, d.LineSub, d.LineDisc, lineCoupon, lineTax, lineTot, d.Sku, d.ClotheName));
-            }
-
-            var shippingTotal = 0m;
-            var total = Math.Round(subTotal - discountTotal - couponTotal + taxTotal + shippingTotal, 2);
-            var paidSum = Math.Round(dto.Payments.Sum(p => p.Amount), 2);
-
-            if (paidSum != total)
-                return ServiceResult<ReceiptDto>.Fail(409, "Pago inválido", $"La suma de pagos ({paidSum}) debe igualar el total de la factura ({total}).");
+            if (!paymentValidation.IsSuccess)
+                return ServiceResult<ReceiptDto>.Fail(
+                    paymentValidation.StatusCode, paymentValidation.ErrorTitle!, paymentValidation.ErrorDetail!);
 
             var billCode = $"POS-{storeId}-{now:yyyyMMddHHmmss}-{Random.Shared.Next(100, 999)}";
             var bill = new Bill
@@ -523,12 +453,12 @@ public sealed class PosService
                 StoreId = storeId,
                 Channel = "INSTORE",
                 Status = "PAID",
-                SubTotal = subTotal,
-                DiscountTotal = discountTotal,
-                CouponTotal = couponTotal,
-                ShippingTotal = shippingTotal,
-                TaxTotal = taxTotal,
-                Total = total,
+                SubTotal = billCalculation.SubTotal,
+                DiscountTotal = billCalculation.DiscountTotal,
+                CouponTotal = billCalculation.CouponTotal,
+                ShippingTotal = billCalculation.ShippingTotal,
+                TaxTotal = billCalculation.TaxTotal,
+                Total = billCalculation.Total,
                 RegistrationDate = now,
                 Active = true
             };
@@ -537,54 +467,93 @@ public sealed class PosService
             await _db.SaveChangesAsync(ct);
 
             // Cupón aplicado: se guarda en la tabla puente con el monto descontado.
-            if (couponValidation is not null && couponValidation.CouponId.HasValue)
+            if (billCalculation.CouponId.HasValue && billCalculation.CouponTotal > 0m)
             {
                 _db.BillHasCoupons.Add(new BillHasCoupon
                 {
                     BillId = bill.Id,
-                    CouponsId = couponValidation.CouponId.Value,
-                    AppliedAmount = couponTotal
+                    CouponsId = billCalculation.CouponId.Value,
+                    AppliedAmount = billCalculation.CouponTotal
                 });
             }
 
-            foreach (var d in finalDetails)
+            var receiptLines = new List<ReceiptLineDto>();
+
+            foreach (var line in billCalculation.Lines)
             {
                 // El cupón no se mezcla con el descuento de la línea: así el detalle no lo
                 // cuenta dos veces, porque vive en Bill.CouponTotal y Bill_has_Coupons.
-                _db.BillDetails.Add(new BillDetail
+                var detail = new BillDetail
                 {
                     BillId = bill.Id,
-                    ClotheVariantId = d.VariantId,
-                    Quantity = d.Qty,
-                    UnitPrice = d.UnitPrice,
-                    DiscountAmount = d.LineDisc,
-                    TaxAmount = d.LineTax,
+                    ClotheVariantId = line.ClotheVariantId,
+                    Quantity = line.Quantity,
+                    UnitPrice = line.UnitPrice,
+                    DiscountAmount = line.DiscountAmount,
+                    TaxAmount = line.TaxAmount
                     // SubTotal y Total son columnas calculadas: las llena SQL Server.
-                });
+                };
+
+                _db.BillDetails.Add(detail);
+                await _db.SaveChangesAsync(ct);
+
+                // Descuento e impuesto con el % vigente al momento de la venta.
+                if (line.DiscountId.HasValue && line.DiscountAmount > 0m)
+                {
+                    _db.AppliedDiscounts.Add(new AppliedDiscount
+                    {
+                        BillDetailsId = detail.Id,
+                        DiscountsId = line.DiscountId.Value,
+                        Percentage = line.DiscountPercent,
+                        Amount = line.DiscountAmount
+                    });
+                }
+
+                if (line.TaxId.HasValue && line.TaxAmount > 0m)
+                {
+                    _db.AppliedTaxes.Add(new AppliedTaxis
+                    {
+                        BillDetailsId = detail.Id,
+                        TaxesId = line.TaxId.Value,
+                        Percentage = line.TaxPercent,
+                        Amount = line.TaxAmount
+                    });
+                }
 
                 receiptLines.Add(new ReceiptLineDto
                 {
-                    ClotheVariantId = d.VariantId,
-                    Sku = d.Sku,
-                    ClotheName = d.ClotheName,
-                    Quantity = d.Qty,
-                    UnitPrice = d.UnitPrice,
-                    SubTotal = d.LineSub,
-                    DiscountAmount = d.LineDisc,
-                    TaxAmount = d.LineTax,
-                    Total = d.LineTot
+                    ClotheVariantId = line.ClotheVariantId,
+                    Sku = line.Sku,
+                    ClotheName = line.ClotheName,
+                    Quantity = line.Quantity,
+                    UnitPrice = line.UnitPrice,
+                    SubTotal = line.SubTotal,
+                    DiscountAmount = line.DiscountAmount,
+                    TaxAmount = line.TaxAmount,
+                    Total = line.Total
                 });
             }
 
+            // Salidas de stock de la tienda registradas como movimiento OUT.
+            var deducted = await _stockRules.DeductAsync(
+                storeId, stockLines, employeeId.Value, "POS_SALE", now, ct);
+
+            if (!deducted.IsSuccess)
+                return ServiceResult<ReceiptDto>.Fail(deducted.StatusCode, deducted.ErrorTitle!, deducted.ErrorDetail!);
+
+            var methodIds = dto.Payments.Select(p => p.PaymentMethodId).Distinct().ToList();
+            var methods = await _db.PaymentMethods
+                .AsNoTracking()
+                .Where(pm => methodIds.Contains(pm.Id))
+                .ToDictionaryAsync(pm => pm.Id, ct);
+
             var receiptPayments = new List<ReceiptPaymentDto>();
+
             foreach (var pay in dto.Payments)
             {
-                var method = await _db.PaymentMethods.FirstOrDefaultAsync(pm => pm.Id == pay.PaymentMethodId && pm.Active, ct);
-                if (method is null)
-                    return ServiceResult<ReceiptDto>.Fail(404, "Método de pago inválido", $"No existe el método de pago {pay.PaymentMethodId}.");
-
-                if (!method.AllowedInStore)
-                    return ServiceResult<ReceiptDto>.Fail(409, "Método no permitido", $"El método '{method.Name}' no está habilitado en tienda.");
+                var methodName = methods.TryGetValue(pay.PaymentMethodId, out var method)
+                    ? method.Name
+                    : string.Empty;
 
                 var reference = string.IsNullOrWhiteSpace(pay.PaymentReference)
                     ? $"PAY-{bill.Id}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
@@ -593,7 +562,7 @@ public sealed class PosService
                 _db.BillHasPaymentMethods.Add(new BillHasPaymentMethod
                 {
                     BillId = bill.Id,
-                    PaymentMethodId = method.Id,
+                    PaymentMethodId = pay.PaymentMethodId,
                     PaymentCardId = pay.PaymentCardId,
                     PaidAmount = pay.Amount,
                     PaymentReference = reference,
@@ -602,8 +571,8 @@ public sealed class PosService
 
                 receiptPayments.Add(new ReceiptPaymentDto
                 {
-                    PaymentMethodId = method.Id,
-                    PaymentMethodName = method.Name,
+                    PaymentMethodId = pay.PaymentMethodId,
+                    PaymentMethodName = methodName,
                     PaidAmount = pay.Amount,
                     PaymentReference = reference
                 });
