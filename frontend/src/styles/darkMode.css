@@ -131,12 +131,18 @@
   background: #1a1512;
 }
 
+/* la foto es clara: en oscuro se atenúa y el velo llega más lejos */
+[data-mantine-color-scheme='dark'] .hero-image {
+  filter: brightness(0.6) saturate(0.9) sepia(0.08);
+}
+
 [data-mantine-color-scheme='dark'] .hero-image::after {
   background: linear-gradient(
     90deg,
     rgba(14, 12, 10, 0.96) 0%,
-    rgba(14, 12, 10, 0.78) 32%,
-    rgba(14, 12, 10, 0) 68%
+    rgba(14, 12, 10, 0.8) 34%,
+    rgba(14, 12, 10, 0.18) 68%,
+    rgba(14, 12, 10, 0.42) 100%
   );
 }
 

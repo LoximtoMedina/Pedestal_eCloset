@@ -78,9 +78,11 @@ function Catalog() {
 
   const { addItem } = useCart();
 
-  // mientras se elige la foto del banner: ?hero=textura muestra la otra propuesta
+  // otras propuestas de foto del banner: ?hero=pedestal o ?hero=textura
   const [searchParams] = useSearchParams();
-  const heroVariant = searchParams.get('hero') === 'textura' ? 'textura' : 'pedestal';
+  const heroParam = searchParams.get('hero');
+  const heroVariant =
+    heroParam === 'pedestal' || heroParam === 'textura' ? heroParam : null;
 
   // en pantallas chicas los filtros arrancan ocultos
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -163,7 +165,7 @@ function Catalog() {
       {/* HERO */}
       <section className="catalog-hero">
         {/* Para poner la foto: .hero-image { background-image: url(...) } en el CSS */}
-        <div className={`hero-image hero-image--${heroVariant}`} />
+        <div className={`hero-image${heroVariant ? ` hero-image--${heroVariant}` : ''}`} />
 
         <div className="hero-content">
           <span className="hero-subtitle">NUEVA COLECCIÓN</span>
