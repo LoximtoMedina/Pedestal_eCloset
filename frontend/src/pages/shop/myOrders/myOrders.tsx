@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   IconArrowRight,
@@ -7,31 +7,25 @@ import {
   IconChevronRight,
   IconHeadset,
 } from "@tabler/icons-react";
-import { PRODUCTS } from "../../../data/productos";
+import {
+  getOrder,
+  listOrders,
+  type OrderDetail,
+  type OrderListItem,
+} from "../../../services/userService";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./myOrders.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
-   DATOS DE EJEMPLO
-   (por ahora fijos; cuando exista la API saldrán de los pedidos del usuario)
+   ESTADOS DEL PEDIDO
+   El backend no manda un estado único de "seguimiento": se combina el estado
+   de la factura (PENDING, PAID, CANCELLED) con el del envío (PREPARING,
+   SHIPPED, DELIVERED, RETURNED).
 =================================== */
 
 type OrderStatus = "preparing" | "shipping" | "delivered" | "canceled";
-
-/** Un producto dentro del pedido: id del catálogo y cuántas unidades lleva. */
-type OrderLine = { productId: number; quantity: number };
-
-/** Un pedido del cliente. */
-type Order = {
-  code: string; // número de pedido que ve el cliente
-  date: string; // fecha de la compra, formato "AAAA-MM-DD"
-  status: OrderStatus;
-  lines: OrderLine[];
-  arrival?: string; // fecha de entrega (pedidos que todavía no llegan)
-  canceledOn?: string; // fecha de cancelación (solo pedidos cancelados)
-};
 
 /** Texto de cada estado, para la etiqueta de color. */
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -52,6 +46,14 @@ const STATUS_STEP: Record<OrderStatus, number> = {
   canceled: 0,
 };
 
+/** Nombre legible del estado del envío que devuelve el backend. */
+const SHIPMENT_LABELS: Record<string, string> = {
+  PREPARING: "En preparación",
+  SHIPPED: "En camino",
+  DELIVERED: "Entregado",
+  RETURNED: "Devuelto",
+};
+
 /** Pestañas de filtro de arriba. */
 const FILTERS: { key: "all" | OrderStatus; label: string }[] = [
   { key: "all", label: "Todos" },
@@ -63,48 +65,20 @@ const FILTERS: { key: "all" | OrderStatus; label: string }[] = [
 
 type SortOrder = "newest" | "oldest" | "total-desc" | "total-asc";
 
-/** Pedidos de muestra, uno por cada estado. */
-const SAMPLE_ORDERS: Order[] = [
-  {
-    code: "PED-00123",
-    date: "2026-03-15",
-    status: "delivered",
-    lines: [
-      { productId: 1, quantity: 2 },
-      { productId: 2, quantity: 1 },
-      { productId: 4, quantity: 1 },
-    ],
-    arrival: "Entregado el 18 de marzo de 2026",
-  },
-  {
-    code: "PED-00122",
-    date: "2026-03-10",
-    status: "shipping",
-    lines: [
-      { productId: 3, quantity: 1 },
-      { productId: 1, quantity: 1 },
-      { productId: 4, quantity: 1 },
-    ],
-    arrival: "Llega el 13 de marzo de 2026",
-  },
-  {
-    code: "PED-00121",
-    date: "2026-03-05",
-    status: "preparing",
-    lines: [
-      { productId: 5, quantity: 1 },
-      { productId: 7, quantity: 1 },
-    ],
-    arrival: "Llega el 16 de marzo de 2026",
-  },
-  {
-    code: "PED-00120",
-    date: "2026-03-02",
-    status: "canceled",
-    lines: [{ productId: 8, quantity: 1 }],
-    canceledOn: "2 de marzo de 2026",
-  },
-];
+/**
+ * Estado visible del pedido: la factura cancelada gana, luego manda el envío.
+ * Un pedido pagado sin envío todavía está "en preparación".
+ */
+const statusOf = (order: OrderListItem): OrderStatus => {
+  const bill = order.status.toUpperCase();
+  const shipment = order.shipmentStatus?.toUpperCase() ?? "";
+
+  if (bill === "CANCELLED" || shipment === "RETURNED") return "canceled";
+  if (shipment === "DELIVERED") return "delivered";
+  if (shipment === "SHIPPED") return "shipping";
+
+  return "preparing";
+};
 
 /* ===================================
    AYUDAS
@@ -125,52 +99,59 @@ const MONTHS = [
   "diciembre",
 ];
 
-/** Convierte "2026-03-15" en "15 de marzo de 2026". */
+/** Convierte la fecha ISO del backend en "15 de marzo de 2026". */
 const formatDate = (isoDate: string) => {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return `${day} de ${MONTHS[month - 1]} de ${year}`;
+  const date = new Date(isoDate);
+  return `${date.getDate()} de ${MONTHS[date.getMonth()]} de ${date.getFullYear()}`;
 };
 
-/** Busca el producto del catálogo para sacar su foto. */
-const findProduct = (productId: number) =>
-  PRODUCTS.find((product) => product.id === productId);
-
-/** Total del pedido: precio de cada producto × unidades. */
-const orderTotal = (order: Order) =>
-  order.lines.reduce(
-    (sum, line) => sum + (findProduct(line.productId)?.price ?? 0) * line.quantity,
-    0,
-  );
-
-/** Cuántas unidades lleva el pedido en total. */
-const orderUnits = (order: Order) =>
-  order.lines.reduce((sum, line) => sum + line.quantity, 0);
+/** Fecha corta para las notas del envío. */
+const formatShortDate = (isoDate: string) => {
+  const date = new Date(isoDate);
+  return `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
+};
 
 /* ===================================
    TARJETA DE UN PEDIDO
 =================================== */
 
-function OrderCard({ order }: { order: Order }) {
-  const units = orderUnits(order);
-  const total = orderTotal(order);
-  const currentStep = STATUS_STEP[order.status];
+function OrderCard({ order }: { order: OrderListItem }) {
+  const status = statusOf(order);
+  const currentStep = STATUS_STEP[status];
 
-  // paneles que se abren desde la tarjeta
+  // el detalle se pide al backend la primera vez que se abre
+  const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [showRefund, setShowRefund] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // hasta tres fotos; si el pedido lleva más productos, se resume con "+N"
-  const visibleLines = order.lines.slice(0, 3);
-  const hiddenUnits =
-    units - visibleLines.reduce((sum, line) => sum + line.quantity, 0);
+  const toggleDetail = async () => {
+    const next = !showDetail;
+    setShowDetail(next);
+
+    if (!next || detail || loadingDetail) return;
+
+    setLoadingDetail(true);
+    setDetailError(null);
+
+    try {
+      setDetail(await getOrder(order.billId));
+    } catch (caught: unknown) {
+      setDetailError(
+        caught instanceof Error ? caught.message : "No se pudo cargar el detalle del pedido."
+      );
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
 
   return (
     <article className="order-card">
       {/* fila de arriba: número y fecha del pedido, y el enlace al detalle */}
       <div className="order-card__head">
         <div>
-          <h2 className="order-card__code">Pedido #{order.code}</h2>
-          <p className="order-card__date">{formatDate(order.date)}</p>
+          <h2 className="order-card__code">Pedido #{order.billCode}</h2>
+          <p className="order-card__date">{formatDate(order.registrationDate)}</p>
         </div>
 
         {/* abre o cierra el detalle de los productos del pedido */}
@@ -178,52 +159,28 @@ function OrderCard({ order }: { order: Order }) {
           type="button"
           className="order-card__link"
           aria-expanded={showDetail}
-          onClick={() => setShowDetail((open) => !open)}
+          onClick={() => void toggleDetail()}
         >
           {showDetail ? "Ocultar detalles" : "Ver detalles"}
           <IconArrowRight size={16} stroke={1.8} />
         </button>
       </div>
 
-      {/* fila principal: fotos, cantidad y total, estado del pedido */}
+      {/* fila principal: cuántos productos, total y estado del pedido */}
       <div className="order-card__body">
-        {/* fotos de los productos */}
-        <div className="order-card__thumbs">
-          {visibleLines.map((line) => {
-            const product = findProduct(line.productId);
-
-            return (
-              <div className="order-card__thumb" key={line.productId}>
-                {product?.image ? (
-                  <img src={product.image} alt={product.name} loading="lazy" />
-                ) : (
-                  <span>IMG</span>
-                )}
-              </div>
-            );
-          })}
-
-          {hiddenUnits > 0 && (
-            <span className="order-card__thumb-more">+{hiddenUnits}</span>
-          )}
-        </div>
-
-        {/* cuántos productos y cuánto costó */}
         <div className="order-card__info">
           <p>
-            {units} {units === 1 ? "producto" : "productos"}
+            {order.itemCount} {order.itemCount === 1 ? "producto" : "productos"}
           </p>
-          <p className="order-card__total">{formatPrice(total)}</p>
+          <p className="order-card__total">{formatPrice(order.total)}</p>
         </div>
 
         {/* etiqueta de estado y su detalle */}
         <div className="order-card__status">
-          <span className={`status-pill status-pill--${order.status}`}>
-            {STATUS_LABELS[order.status]}
-          </span>
+          <span className={`status-pill status-pill--${status}`}>{STATUS_LABELS[status]}</span>
 
           {/* pedido en camino: línea de seguimiento con los cuatro pasos */}
-          {order.status === "shipping" && (
+          {status === "shipping" && (
             <ol className="order-track" aria-label="Seguimiento del pedido">
               {ORDER_STEPS.map((stepName, index) => {
                 const position = index + 1;
@@ -246,108 +203,123 @@ function OrderCard({ order }: { order: Order }) {
             </ol>
           )}
 
-          {/* fecha de entrega para los pedidos que aún no llegan */}
-          {order.arrival && order.status !== "canceled" && (
-            <p className="order-card__note">{order.arrival}</p>
+          {/* datos reales del envío, cuando el backend los tiene */}
+          {detail?.shipment && (
+            <p className="order-card__note">
+              {SHIPMENT_LABELS[detail.shipment.status] ?? detail.shipment.status}
+              {detail.shipment.deliveredDate
+                ? ` · ${formatShortDate(detail.shipment.deliveredDate)}`
+                : detail.shipment.shippedDate
+                  ? ` · salió el ${formatShortDate(detail.shipment.shippedDate)}`
+                  : ""}
+            </p>
           )}
 
-          {/* pedido cancelado: aviso del reembolso */}
-          {order.status === "canceled" && order.canceledOn && (
+          {/* pedido cancelado: solo se avisa el estado real de la factura */}
+          {status === "canceled" && (
             <div className="order-card__canceled">
-              <p>
-                Este pedido se canceló el {order.canceledOn}. Te mostramos cómo va
-                tu reembolso.
-              </p>
-
-              {/* abre o cierra el detalle del reembolso */}
-              <button
-                type="button"
-                className="order-card__canceled-link"
-                aria-expanded={showRefund}
-                onClick={() => setShowRefund((open) => !open)}
-              >
-                {showRefund ? "Ocultar reembolso" : "Ver reembolso"}
-              </button>
-
-              {/* detalle del reembolso del pedido cancelado */}
-              {showRefund && (
-                <dl className="order-refund">
-                  <div>
-                    <dt>Monto</dt>
-                    <dd>{formatPrice(total)}</dd>
-                  </div>
-                  <div>
-                    <dt>Método</dt>
-                    <dd>Mismo método de pago</dd>
-                  </div>
-                  <div>
-                    <dt>Solicitado</dt>
-                    <dd>{order.canceledOn}</dd>
-                  </div>
-                  <div>
-                    <dt>Estado</dt>
-                    <dd>En proceso · 3 a 5 días hábiles</dd>
-                  </div>
-                </dl>
-              )}
+              <p>Este pedido fue cancelado. No se cobró ningún monto pendiente.</p>
             </div>
           )}
         </div>
       </div>
 
-      {/* detalle del pedido: productos, unidades y totales */}
+      {/* detalle del pedido: líneas, totales, pago y envío */}
       {showDetail && (
         <div className="order-detail">
           <h3 className="order-detail__title">Productos del pedido</h3>
 
-          <ul className="order-detail__lines">
-            {order.lines.map((line) => {
-              const product = findProduct(line.productId);
-              const unitPrice = product?.price ?? 0;
+          {loadingDetail && <p className="order-card__note">Cargando detalle…</p>}
 
-              return (
-                <li className="order-detail__line" key={line.productId}>
-                  <div className="order-detail__thumb">
-                    {product?.image ? (
-                      <img src={product.image} alt={product.name} loading="lazy" />
-                    ) : (
-                      <span>IMG</span>
-                    )}
+          {detailError && (
+            <p className="order-card__note" role="alert">
+              {detailError}
+            </p>
+          )}
+
+          {detail && (
+            <>
+              <ul className="order-detail__lines">
+                {detail.lines.map((line) => (
+                  <li className="order-detail__line" key={line.clotheVariantId}>
+                    <div className="order-detail__thumb">
+                      <span>{line.clotheName.slice(0, 2).toUpperCase()}</span>
+                    </div>
+
+                    <div className="order-detail__lineInfo">
+                      <strong>{line.clotheName}</strong>
+                      <span>
+                        {line.sku} · {line.quantity} × {formatPrice(line.unitPrice)}
+                      </span>
+                    </div>
+
+                    <span className="order-detail__lineTotal">{formatPrice(line.total)}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <dl className="order-detail__summary">
+                <div>
+                  <dt>Fecha</dt>
+                  <dd>{formatDate(detail.registrationDate)}</dd>
+                </div>
+                <div>
+                  <dt>Subtotal</dt>
+                  <dd>{formatPrice(detail.subTotal)}</dd>
+                </div>
+
+                {detail.discountTotal > 0 && (
+                  <div>
+                    <dt>Descuentos</dt>
+                    <dd>-{formatPrice(detail.discountTotal)}</dd>
                   </div>
+                )}
 
-                  <div className="order-detail__lineInfo">
-                    <strong>{product?.name ?? "Producto"}</strong>
-                    <span>
-                      {line.quantity} × {formatPrice(unitPrice)}
-                    </span>
+                {detail.couponTotal > 0 && (
+                  <div>
+                    <dt>Cupón</dt>
+                    <dd>-{formatPrice(detail.couponTotal)}</dd>
                   </div>
+                )}
 
-                  <span className="order-detail__lineTotal">
-                    {formatPrice(unitPrice * line.quantity)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                {detail.taxTotal > 0 && (
+                  <div>
+                    <dt>Impuesto</dt>
+                    <dd>{formatPrice(detail.taxTotal)}</dd>
+                  </div>
+                )}
 
-          <dl className="order-detail__summary">
-            <div>
-              <dt>Fecha</dt>
-              <dd>{formatDate(order.date)}</dd>
-            </div>
-            <div>
-              <dt>Unidades</dt>
-              <dd>{units}</dd>
-            </div>
-            <div>
-              <dt>Estado</dt>
-              <dd>{STATUS_LABELS[order.status]}</dd>
-            </div>
-            <div className="order-detail__summaryTotal">
-              <dt>Total</dt>
-              <dd>{formatPrice(total)}</dd>
-            </div>
-          </dl>
+                <div>
+                  <dt>Envío</dt>
+                  <dd>
+                    {detail.shippingTotal === 0 ? "Gratis" : formatPrice(detail.shippingTotal)}
+                  </dd>
+                </div>
+
+                {detail.payments.length > 0 && (
+                  <div>
+                    <dt>Pago</dt>
+                    <dd>{detail.payments.map((payment) => payment.paymentMethodName).join(", ")}</dd>
+                  </div>
+                )}
+
+                {detail.shipment && (
+                  <div>
+                    <dt>Dirección</dt>
+                    <dd>
+                      {detail.shipment.direction}
+                      {detail.shipment.city ? `, ${detail.shipment.city}` : ""}
+                    </dd>
+                  </div>
+                )}
+
+                <div className="order-detail__summaryTotal">
+                  <dt>Total</dt>
+                  <dd>{formatPrice(detail.total)}</dd>
+                </div>
+              </dl>
+            </>
+          )}
         </div>
       )}
     </article>
@@ -362,29 +334,56 @@ function MyOrders() {
   // estado de carga inicial mientras llegan los datos
   const isLoading = usePageLoading();
 
+  const [orders, setOrders] = useState<OrderListItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
   const [filter, setFilter] = useState<"all" | OrderStatus>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
 
+  // pedidos de la persona de la sesión (el backend pagina; el cliente filtra)
+  useEffect(() => {
+    let cancelled = false;
+
+    // se piden de una vez para poder filtrar y ordenar sin ir al servidor
+    listOrders({ pageSize: 100 })
+      .then((result) => {
+        if (cancelled) return;
+        setOrders(result.items);
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(
+            caught instanceof Error ? caught.message : "No se pudieron cargar tus pedidos."
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
+
   // pedidos de la pestaña elegida, ya ordenados
   const visibleOrders = useMemo(() => {
+    const loaded = orders ?? [];
     const filtered =
-      filter === "all"
-        ? SAMPLE_ORDERS
-        : SAMPLE_ORDERS.filter((order) => order.status === filter);
+      filter === "all" ? loaded : loaded.filter((order) => statusOf(order) === filter);
 
     if (sortOrder === "oldest") {
-      return [...filtered].sort((a, b) => a.date.localeCompare(b.date));
+      return [...filtered].sort((a, b) => a.registrationDate.localeCompare(b.registrationDate));
     }
     if (sortOrder === "total-desc") {
-      return [...filtered].sort((a, b) => orderTotal(b) - orderTotal(a));
+      return [...filtered].sort((a, b) => b.total - a.total);
     }
     if (sortOrder === "total-asc") {
-      return [...filtered].sort((a, b) => orderTotal(a) - orderTotal(b));
+      return [...filtered].sort((a, b) => a.total - b.total);
     }
 
     // "newest": el más reciente primero
-    return [...filtered].sort((a, b) => b.date.localeCompare(a.date));
-  }, [filter, sortOrder]);
+    return [...filtered].sort((a, b) => b.registrationDate.localeCompare(a.registrationDate));
+  }, [orders, filter, sortOrder]);
 
   // mientras carga se muestra el esqueleto
   if (isLoading) {
@@ -454,20 +453,31 @@ function MyOrders() {
           </div>
         </div>
 
-        {/* lista de pedidos, o mensaje si la pestaña no tiene ninguno */}
-        {visibleOrders.length > 0 ? (
-          <div className="my-orders-list">
-            {visibleOrders.map((order) => (
-              <OrderCard key={order.code} order={order} />
-            ))}
-          </div>
-        ) : (
-          <div className="my-orders-empty">
-            <h2>No tienes pedidos aquí</h2>
-            <p>Cuando compres algo, lo vas a ver en esta lista.</p>
-            <Link to="/shop/catalog">Ir al catálogo</Link>
+        {error && (
+          <div className="my-orders-empty" role="alert">
+            <h2>No se pudieron cargar tus pedidos</h2>
+            <p>{error}</p>
+            <button type="button" onClick={() => setReloadToken((token) => token + 1)}>
+              Reintentar
+            </button>
           </div>
         )}
+
+        {/* lista de pedidos, o mensaje si la pestaña no tiene ninguno */}
+        {!error &&
+          (visibleOrders.length > 0 ? (
+            <div className="my-orders-list">
+              {visibleOrders.map((order) => (
+                <OrderCard key={order.billId} order={order} />
+              ))}
+            </div>
+          ) : (
+            <div className="my-orders-empty">
+              <h2>No tienes pedidos aquí</h2>
+              <p>Cuando compres algo, lo vas a ver en esta lista.</p>
+              <Link to="/shop/catalog">Ir al catálogo</Link>
+            </div>
+          ))}
       </div>
     </main>
   );
