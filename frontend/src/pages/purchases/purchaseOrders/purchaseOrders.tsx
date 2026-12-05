@@ -9,11 +9,13 @@ import {
   Button,
   Group,
   Modal,
+  NumberInput,
   Paper,
   Select,
   Stack,
   Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from '@mantine/core';
@@ -22,8 +24,10 @@ import {
   IconAlertCircle,
   IconBan,
   IconEye,
+  IconPlus,
   IconSearch,
   IconSend,
+  IconTrash,
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
@@ -32,13 +36,16 @@ import { formatPrice } from '../../../utils/formatoPrecio';
 import { listStores } from '../../../services/adminService';
 import {
   cancelPurchaseOrder,
+  createPurchaseOrder,
   getPurchaseOrder,
   listPurchaseOrders,
+  listSuppliers,
   sendPurchaseOrder,
   type PurchaseOrderDetail,
   type PurchaseOrderListItem,
   type PurchaseOrderStatus,
 } from '../../../services/purchasesService';
+import { getCatalog, getClothe } from '../../../services/shopService';
 import './purchaseOrders.css';
 
 /* ==========================================================================
@@ -70,6 +77,350 @@ const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as PurchaseOrderStatus[]).map
 // El backend devuelve las fechas en ISO; la tabla solo muestra el día.
 const formatDate = (value: string | null) => (value ? value.slice(0, 10) : '—');
 
+// Día de hoy en formato ISO corto, para la fecha de la orden.
+const today = () => new Date().toISOString().slice(0, 10);
+
+// Convierte lo que devuelve NumberInput a un número seguro.
+const toNumber = (value: string | number) =>
+  typeof value === 'number' ? value : Number(value) || 0;
+
+// Línea del formulario de alta, antes de enviarla al backend.
+interface OrderLineDraft {
+  variantId: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  unitCost: number;
+}
+
+/* ==========================================================================
+   3. ALTA DE ORDEN DE COMPRA
+   El backend exige proveedor, tienda y al menos una línea con variante,
+   cantidad y costo unitario; el total lo calcula el servicio.
+   ========================================================================== */
+function NewOrderModal({
+  opened,
+  onClose,
+  stores,
+  onCreated,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  stores: { value: string; label: string }[];
+  onCreated: () => Promise<void>;
+}) {
+  const [suppliers, setSuppliers] = useState<{ value: string; label: string }[]>([]);
+  const [supplierId, setSupplierId] = useState<string | null>(null);
+  const [storeId, setStoreId] = useState<string | null>(stores[0]?.value ?? null);
+  const [orderDate, setOrderDate] = useState(today());
+  const [notes, setNotes] = useState('');
+
+  // buscador de prendas y sus variantes
+  const [clotheQuery, setClotheQuery] = useState('');
+  const [clotheOptions, setClotheOptions] = useState<{ value: string; label: string }[]>([]);
+  const [pickedClothe, setPickedClothe] = useState<string | null>(null);
+  const [variantOptions, setVariantOptions] = useState<{ value: string; label: string }[]>([]);
+  const [pickedVariant, setPickedVariant] = useState<string | null>(null);
+  const [lineQuantity, setLineQuantity] = useState(1);
+  const [lineCost, setLineCost] = useState(0);
+
+  const [lines, setLines] = useState<OrderLineDraft[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // proveedores disponibles para la orden
+  useEffect(() => {
+    if (!opened) return;
+
+    let cancelled = false;
+
+    listSuppliers({ page: 1, pageSize: 100 })
+      .then((page) => {
+        if (cancelled) return;
+        setSuppliers(
+          page.items
+            .filter((supplier) => supplier.active)
+            .map((supplier) => ({ value: String(supplier.id), label: supplier.name }))
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(
+            caught instanceof Error ? caught.message : 'No se pudieron cargar los proveedores.'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [opened]);
+
+  // busca prendas del catálogo para elegir la variante que se compra
+  const searchClothes = async () => {
+    setError(null);
+
+    try {
+      const page = await getCatalog({ page: 1, pageSize: 20, search: clotheQuery.trim() });
+      setClotheOptions(page.items.map((item) => ({ value: String(item.id), label: item.name })));
+      setPickedClothe(null);
+      setVariantOptions([]);
+      setPickedVariant(null);
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo buscar en el catálogo.');
+    }
+  };
+
+  // trae las tallas/colores de la prenda elegida
+  const pickClothe = async (value: string | null) => {
+    setPickedClothe(value);
+    setPickedVariant(null);
+    setVariantOptions([]);
+    if (!value) return;
+
+    try {
+      const detail = await getClothe(Number(value));
+      setVariantOptions(
+        detail.variants.map((variant) => ({
+          value: String(variant.id),
+          label: `${variant.sku} · ${variant.sizeName} · ${variant.colorName}`,
+        }))
+      );
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'No se pudieron cargar las variantes.');
+    }
+  };
+
+  // agrega la línea al borrador
+  const addLine = () => {
+    if (!pickedVariant || lineQuantity < 1) return;
+
+    const variant = variantOptions.find((option) => option.value === pickedVariant);
+    const clothe = clotheOptions.find((option) => option.value === pickedClothe);
+
+    setLines((current) => [
+      ...current,
+      {
+        variantId: Number(pickedVariant),
+        sku: variant?.label.split(' · ')[0] ?? pickedVariant,
+        name: clothe?.label ?? 'Prenda',
+        quantity: lineQuantity,
+        unitCost: lineCost,
+      },
+    ]);
+
+    setPickedVariant(null);
+    setLineQuantity(1);
+    setLineCost(0);
+  };
+
+  // crea la orden: el total lo calcula el backend desde las líneas
+  const handleCreate = async () => {
+    if (!supplierId || !storeId || lines.length === 0 || saving) return;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      await createPurchaseOrder({
+        supplierId: Number(supplierId),
+        storeId: Number(storeId),
+        orderDate,
+        notes: notes.trim() || null,
+        lines: lines.map((line) => ({
+          clotheVariantId: line.variantId,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+        })),
+      });
+
+      setSupplierId(null);
+      setNotes('');
+      setLines([]);
+      setClotheOptions([]);
+      setPickedClothe(null);
+      setVariantOptions([]);
+      onClose();
+      await onCreated();
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo crear la orden.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const draftTotal = lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0);
+
+  return (
+    <Modal opened={opened} onClose={onClose} title="Nueva orden de compra" size="xl" centered>
+      <Stack gap="sm">
+        {error && (
+          <Alert color="red" icon={<IconAlertCircle size={16} />}>
+            {error}
+          </Alert>
+        )}
+
+        <Group grow align="flex-end">
+          <Select
+            label="Proveedor"
+            placeholder="Elige un proveedor"
+            data={suppliers}
+            value={supplierId}
+            onChange={setSupplierId}
+            searchable
+            required
+          />
+          <Select
+            label="Tienda destino"
+            data={stores}
+            value={storeId}
+            onChange={setStoreId}
+            required
+          />
+          <TextInput
+            type="date"
+            label="Fecha"
+            value={orderDate}
+            onChange={(event) => setOrderDate(event.currentTarget.value)}
+          />
+        </Group>
+
+        <Textarea
+          label="Notas"
+          placeholder="Instrucciones para el proveedor (opcional)"
+          autosize
+          minRows={2}
+          value={notes}
+          onChange={(event) => setNotes(event.currentTarget.value)}
+        />
+
+        <div>
+          <Text size="sm" fw={600} mb={6}>
+            Líneas de la orden
+          </Text>
+
+          <Group align="flex-end" grow>
+            <TextInput
+              label="Buscar prenda"
+              placeholder="Nombre de la prenda"
+              value={clotheQuery}
+              onChange={(event) => setClotheQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void searchClothes();
+              }}
+            />
+            <Button variant="default" onClick={() => void searchClothes()}>
+              Buscar
+            </Button>
+            <Select
+              label="Prenda"
+              placeholder="Elige la prenda"
+              data={clotheOptions}
+              value={pickedClothe}
+              onChange={(value) => void pickClothe(value)}
+              searchable
+            />
+            <Select
+              label="Variante"
+              placeholder="Talla y color"
+              data={variantOptions}
+              value={pickedVariant}
+              onChange={setPickedVariant}
+              searchable
+            />
+          </Group>
+
+          <Group align="flex-end" mt="sm" grow>
+            <NumberInput
+              label="Cantidad"
+              min={1}
+              value={lineQuantity}
+              onChange={(value) => setLineQuantity(toNumber(value))}
+            />
+            <NumberInput
+              label="Costo unitario"
+              min={0}
+              decimalScale={2}
+              value={lineCost}
+              onChange={(value) => setLineCost(toNumber(value))}
+            />
+            <Button
+              leftSection={<IconPlus size={16} />}
+              onClick={addLine}
+              disabled={!pickedVariant || lineQuantity < 1}
+            >
+              Agregar línea
+            </Button>
+          </Group>
+
+          <Table mt="sm" verticalSpacing="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Prenda</Table.Th>
+                <Table.Th>SKU</Table.Th>
+                <Table.Th>Cantidad</Table.Th>
+                <Table.Th>Costo</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {lines.map((line, index) => (
+                <Table.Tr key={`${line.variantId}-${index}`}>
+                  <Table.Td>{line.name}</Table.Td>
+                  <Table.Td>
+                    <Text size="xs">{line.sku}</Text>
+                  </Table.Td>
+                  <Table.Td>{line.quantity}</Table.Td>
+                  <Table.Td>{formatPrice(line.unitCost)}</Table.Td>
+                  <Table.Td>
+                    <ActionIcon
+                      variant="subtle"
+                      color="red"
+                      aria-label={`Quitar línea ${line.sku}`}
+                      onClick={() =>
+                        setLines((current) => current.filter((_, position) => position !== index))
+                      }
+                    >
+                      <IconTrash size={16} />
+                    </ActionIcon>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {lines.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={5}>
+                    <Text size="sm" c="dimmed" ta="center" py="sm">
+                      Todavía no hay líneas en la orden.
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </div>
+
+        <Group justify="space-between" align="center">
+          <Text size="sm" fw={600}>
+            Total {formatPrice(draftTotal)}
+          </Text>
+          <Group gap="xs">
+            <Button variant="default" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => void handleCreate()}
+              loading={saving}
+              disabled={!supplierId || !storeId || lines.length === 0}
+            >
+              Crear orden
+            </Button>
+          </Group>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
 /* ==========================================================================
    3. COMPONENTE PRINCIPAL
    ========================================================================== */
@@ -85,6 +436,9 @@ function PurchaseOrders() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [storeFilter, setStoreFilter] = useState('Todas las tiendas');
+
+  // alta de una orden nueva
+  const [createOpened, { open: openCreate, close: closeCreate }] = useDisclosure(false);
 
   // detalle de la orden abierta
   const [detailOpened, { open: openDetail, close: closeDetail }] = useDisclosure(false);
@@ -229,6 +583,9 @@ function PurchaseOrders() {
             Pedidos a proveedores, monto comprometido y recepción de mercancía.
           </Text>
         </div>
+        <Button leftSection={<IconPlus size={16} />} onClick={openCreate}>
+          Nueva orden
+        </Button>
       </header>
 
       {error && (
@@ -369,6 +726,14 @@ function PurchaseOrders() {
           </Table>
         </div>
       </Paper>
+
+      {/* Alta de una orden nueva */}
+      <NewOrderModal
+        opened={createOpened}
+        onClose={closeCreate}
+        stores={stores}
+        onCreated={loadOrders}
+      />
 
       {/* Detalle de la orden con sus líneas y acciones */}
       <Modal
