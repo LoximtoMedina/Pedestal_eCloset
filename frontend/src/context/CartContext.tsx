@@ -117,19 +117,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // agrega una variante; el backend suma si ya existe esa talla y color
   const addVariant = useCallback(
     async (variantId: number, quantity = 1) => {
-      try {
-        applyCart(await addCartItem(variantId, quantity));
-      } catch (error) {
-        // el backend puede guardar la línea y fallar al armar la respuesta:
-        // se relee el carrito y, si la variante ya está, el alta valió
-        const cart = await getCart().catch(() => null);
-        if (cart) {
-          applyCart(cart);
-          if (cart.items.some((item) => item.clotheVariantId === variantId)) return;
-        }
-
-        throw error;
-      }
+      applyCart(await addCartItem(variantId, quantity));
     },
     [applyCart]
   );
