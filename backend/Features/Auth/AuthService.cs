@@ -225,10 +225,9 @@ public sealed class AuthService
 
         if (account.IsLocked)
         {
-            return ServiceResult<AuthResponseDto>.Fail(
-                403,
-                "Cuenta bloqueada",
-                "La cuenta está bloqueada por superar el máximo de intentos fallidos.");
+            // Mismo 401 y mismo mensaje que unas credenciales inválidas: no revela
+            // que la cuenta existe ni que está bloqueada por intentos fallidos.
+            return ServiceResult<AuthResponseDto>.Fail(401, "Credenciales inválidas", "Usuario o contraseña incorrectos.");
         }
 
         var passwordOk = _passwordHasher.VerifyHashedPassword(
