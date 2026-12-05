@@ -1,139 +1,119 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE ROLES
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
   MultiSelect,
-  NumberInput,
   Paper,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
-  Textarea,
   TextInput,
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconPencil, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  listPermissions,
+  listRoles,
+  updateRolePermissions,
+  type PermissionItem,
+  type RoleItem,
+} from '../../../services/adminService';
 import './roles.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LOS ROLES
+   2. TIPOS Y AYUDANTES DE LOS ROLES
    ========================================================================== */
 
-// Alcance de los datos que puede ver el rol.
-type ScopeType = 'Propio' | 'Tienda' | 'Área' | 'Global';
-
-// Rol genérico del organigrama con su nivel, alcance y permisos.
-interface RoleRow {
-  id: string;
-  name: string;
-  description: string;
-  level: number;
-  scope: ScopeType;
-  permissions: string[];
-  accounts: number;
-  active: boolean;
-}
-
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Módulos y acciones tal como están dados de alta en la tabla Permission.
-const PERMISSION_MODULES = [
-  'person',
-  'catalog',
-  'inventory',
-  'purchase',
-  'sales',
-  'promotion',
-  'hr',
-  'finance',
-  'store',
-  'security',
-  'closet',
-];
-const PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete'];
-
-// Todos los códigos de permiso del sistema (11 módulos × 4 acciones).
-const ALL_PERMISSIONS = PERMISSION_MODULES.flatMap((module) =>
-  PERMISSION_ACTIONS.map((action) => `${module}.${action}`)
-);
-
-// Códigos de permiso completos para los módulos indicados.
-const buildPermissions = (modules: string[]) =>
-  modules.flatMap((module) => PERMISSION_ACTIONS.map((action) => `${module}.${action}`));
-
-// Alcances posibles y su código en la base de datos (SELF / STORE / AREA / GLOBAL).
-const SCOPE_OPTIONS: ScopeType[] = ['Propio', 'Tienda', 'Área', 'Global'];
-const SCOPE_CODES: Record<ScopeType, string> = {
-  Propio: 'SELF',
-  Tienda: 'STORE',
-  Área: 'AREA',
-  Global: 'GLOBAL',
+// Alcances posibles y su etiqueta en español (el backend usa SELF/STORE/AREA/GLOBAL).
+const SCOPE_LABELS: Record<string, string> = {
+  SELF: 'Propio',
+  STORE: 'Tienda',
+  AREA: 'Área',
+  GLOBAL: 'Global',
 };
 
 // Color de la píldora según el alcance.
-const SCOPE_COLORS: Record<ScopeType, string> = {
-  Propio: 'gray',
-  Tienda: 'blue',
-  Área: 'teal',
-  Global: 'grape',
+const SCOPE_COLORS: Record<string, string> = {
+  SELF: 'gray',
+  STORE: 'blue',
+  AREA: 'teal',
+  GLOBAL: 'grape',
 };
+
+const scopeLabel = (scopeType: string) => SCOPE_LABELS[scopeType] ?? scopeType;
+
+const scopeColor = (scopeType: string) => SCOPE_COLORS[scopeType] ?? 'gray';
 
 // Opciones del filtro de estado.
 const STATUS_OPTIONS = ['Todos', 'Activos', 'Inactivos'];
 
-// Roles de ejemplo tomados del organigrama genérico de la base de datos.
-const initialRoles: RoleRow[] = [
-  { id: 'ro-1', name: 'Admin', description: 'Dueño de la empresa: acceso total sin excepción', level: 1, scope: 'Global', permissions: ALL_PERMISSIONS, accounts: 1, active: true },
-  { id: 'ro-2', name: 'NationalManager', description: 'Jefe de todas las áreas: ve y gestiona toda la empresa', level: 2, scope: 'Global', permissions: buildPermissions(['person', 'catalog', 'inventory', 'purchase', 'sales', 'promotion', 'hr', 'finance', 'store', 'security']), accounts: 1, active: true },
-  { id: 'ro-3', name: 'AreaManager', description: 'Jefe de área: gestiona y compara las tiendas de su área', level: 3, scope: 'Área', permissions: buildPermissions(['person', 'catalog', 'inventory', 'purchase', 'sales', 'promotion', 'store']), accounts: 4, active: true },
-  { id: 'ro-4', name: 'StoreSupervisor', description: 'Supervisor: control operativo completo de su tienda', level: 4, scope: 'Tienda', permissions: [...buildPermissions(['inventory', 'sales', 'promotion']), 'catalog.read', 'purchase.read', 'hr.read'], accounts: 9, active: true },
-  { id: 'ro-5', name: 'Staff', description: 'Personal de tienda (caja, bodega, piso de venta)', level: 5, scope: 'Tienda', permissions: ['sales.create', 'sales.read', 'inventory.read', 'catalog.read', 'promotion.read', 'closet.read'], accounts: 42, active: true },
-  { id: 'ro-6', name: 'Customer', description: 'Cliente con cuenta web: solo ve y gestiona lo propio', level: 9, scope: 'Propio', permissions: ['person.read', 'person.update', 'catalog.read', 'sales.create', 'sales.read', ...buildPermissions(['closet'])], accounts: 128, active: true },
-];
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
-
-// Rol vacío que precarga el formulario de alta.
-const emptyRole: RoleRow = {
-  id: '',
-  name: '',
-  description: '',
-  level: 5,
-  scope: SCOPE_OPTIONS[0]!,
-  permissions: [],
-  accounts: 0,
-  active: true,
-};
-
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Roles() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<RoleRow[]>(initialRoles);
+  const [rows, setRows] = useState<RoleItem[]>([]);
+  const [catalog, setCatalog] = useState<PermissionItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [scopeFilter, setScopeFilter] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<RoleRow>(emptyRole);
+  const [editing, setEditing] = useState<RoleItem | null>(null);
+  const [draftPermissions, setDraftPermissions] = useState<string[]>([]);
+
+  // Trae los roles y el catálogo de permisos desde la API.
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [roles, permissions] = await Promise.all([listRoles(), listPermissions()]);
+      setRows(roles);
+      setCatalog(permissions);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudieron cargar los roles.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Opciones del selector de permisos: el valor es el Id del permiso.
+  const permissionOptions = useMemo(
+    () =>
+      catalog.map((permission) => ({
+        value: String(permission.id),
+        label: permission.code,
+      })),
+    [catalog]
+  );
+
+  // Alcances presentes en los datos, para el filtro.
+  const scopeOptions = useMemo(
+    () => ['Todos', ...new Set(rows.map((row) => scopeLabel(row.scopeType)))],
+    [rows]
+  );
 
   // Roles que cumplen la búsqueda y los filtros activos.
   const filteredRows = useMemo(() => {
@@ -142,8 +122,8 @@ function Roles() {
       const matchesTerm =
         term.length === 0 ||
         row.name.toLowerCase().includes(term) ||
-        row.description.toLowerCase().includes(term);
-      const matchesScope = scopeFilter === 'Todos' || row.scope === scopeFilter;
+        (row.description ?? '').toLowerCase().includes(term);
+      const matchesScope = scopeFilter === 'Todos' || scopeLabel(row.scopeType) === scopeFilter;
       const matchesStatus =
         statusFilter === 'Todos' ||
         (statusFilter === 'Activos' ? row.active : !row.active);
@@ -153,38 +133,40 @@ function Roles() {
 
   // Indicadores de la parte superior.
   const activeCount = rows.filter((row) => row.active).length;
-  const grantedPermissions = new Set(rows.flatMap((row) => row.permissions)).size;
-  const totalAccounts = rows.reduce((sum, row) => sum + row.accounts, 0);
+  const grantedPermissions = new Set(
+    rows.flatMap((row) => row.permissions.map((permission) => permission.code))
+  ).size;
 
-  // Abre el formulario vacío para registrar un rol.
-  const handleCreate = () => {
-    setDraft(emptyRole);
+  // Abre el formulario con la matriz de permisos del rol seleccionado.
+  const handleEdit = (row: RoleItem) => {
+    setEditing(row);
+    setDraftPermissions(row.permissions.map((permission) => String(permission.id)));
     openForm();
   };
 
-  // Abre el formulario con los datos del rol seleccionado.
-  const handleEdit = (row: RoleRow) => {
-    setDraft({ ...row, permissions: [...row.permissions] });
-    openForm();
+  // Reemplaza la matriz de permisos del rol (solo Admin puede hacerlo).
+  const handleSave = async () => {
+    if (!editing || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await updateRolePermissions(editing.id, draftPermissions.map(Number));
+      closeForm();
+      setEditing(null);
+      await loadData();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudieron guardar los permisos.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega un rol nuevo.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
-      }
-      return [{ ...draft, id: `ro-${Date.now()}` }, ...current];
-    });
-    closeForm();
-  };
-
-  // Quita el rol de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
-  };
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="rolesPage">
@@ -199,10 +181,13 @@ function Roles() {
             Roles genéricos del organigrama con su nivel, alcance y permisos.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
-          Nuevo rol
-        </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="rolesStats">
@@ -232,10 +217,10 @@ function Roles() {
         </Paper>
         <Paper className="rolesStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Cuentas con rol
+            Permisos del catálogo
           </Text>
           <Text fw={700} size="lg">
-            {totalAccounts}
+            {catalog.length}
           </Text>
         </Paper>
       </div>
@@ -251,7 +236,7 @@ function Roles() {
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todos', ...SCOPE_OPTIONS]}
+            data={scopeOptions}
             value={scopeFilter}
             onChange={(value) => setScopeFilter(value ?? 'Todos')}
             allowDeselect={false}
@@ -279,7 +264,6 @@ function Roles() {
                 <Table.Th>Nivel</Table.Th>
                 <Table.Th>Alcance</Table.Th>
                 <Table.Th>Permisos</Table.Th>
-                <Table.Th>Cuentas</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
               </Table.Tr>
@@ -296,20 +280,22 @@ function Roles() {
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="outline" color={row.level <= 2 ? 'grape' : 'gray'}>
-                      Nivel {row.level}
+                    <Badge
+                      variant="outline"
+                      color={row.hierarchyLevel <= 2 ? 'grape' : 'gray'}
+                    >
+                      Nivel {row.hierarchyLevel}
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color={SCOPE_COLORS[row.scope]}>
-                      {row.scope}
+                    <Badge variant="light" color={scopeColor(row.scopeType)}>
+                      {scopeLabel(row.scopeType)}
                     </Badge>
                     <Text size="xs" c="dimmed" mt={2}>
-                      {SCOPE_CODES[row.scope]}
+                      {row.scopeType}
                     </Text>
                   </Table.Td>
                   <Table.Td>{row.permissions.length}</Table.Td>
-                  <Table.Td>{row.accounts}</Table.Td>
                   <Table.Td>
                     <Badge variant="light" color={row.active ? 'teal' : 'gray'}>
                       {row.active ? 'Activo' : 'Inactivo'}
@@ -320,18 +306,10 @@ function Roles() {
                       <ActionIcon
                         variant="subtle"
                         color="gray"
-                        aria-label={`Editar rol ${row.name}`}
+                        aria-label={`Editar permisos del rol ${row.name}`}
                         onClick={() => handleEdit(row)}
                       >
                         <IconPencil size={16} />
-                      </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Eliminar rol ${row.name}`}
-                        onClick={() => handleDelete(row.id)}
-                      >
-                        <IconTrash size={16} />
                       </ActionIcon>
                     </Group>
                   </Table.Td>
@@ -339,7 +317,7 @@ function Roles() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={7}>
+                  <Table.Td colSpan={6}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay roles con esos filtros.
                     </Text>
@@ -351,85 +329,34 @@ function Roles() {
         </div>
       </Paper>
 
-      {/* Formulario de alta y edición del rol */}
+      {/* Formulario de la matriz de permisos del rol */}
       <Modal
         opened={formOpened}
         onClose={closeForm}
-        title={draft.id ? 'Editar rol' : 'Nuevo rol'}
+        title={editing ? `Permisos de ${editing.name}` : 'Permisos del rol'}
         centered
         size="lg"
       >
         <Stack gap="sm">
-          <TextInput
-            label="Nombre"
-            placeholder="Ej. StoreSupervisor"
-            value={draft.name}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, name: event.currentTarget.value }))
-            }
-          />
-          <Textarea
-            label="Descripción"
-            autosize
-            minRows={2}
-            value={draft.description}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, description: event.currentTarget.value }))
-            }
-          />
-          <Group grow>
-            <NumberInput
-              label="Nivel jerárquico"
-              description="1 = dueño · 9 = cliente"
-              min={1}
-              max={9}
-              value={draft.level}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, level: toNumber(value) }))
-              }
-            />
-            <Select
-              label="Alcance"
-              data={SCOPE_OPTIONS}
-              value={draft.scope}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, scope: (value as ScopeType) ?? SCOPE_OPTIONS[0]! }))
-              }
-              allowDeselect={false}
-            />
-          </Group>
           <MultiSelect
             label="Permisos"
             placeholder="Selecciona los permisos del rol"
-            data={ALL_PERMISSIONS}
-            value={draft.permissions}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, permissions: value }))
-            }
+            data={permissionOptions}
+            value={draftPermissions}
+            onChange={setDraftPermissions}
             searchable
             clearable
             hidePickedOptions
           />
-          <NumberInput
-            label="Cuentas asignadas"
-            min={0}
-            value={draft.accounts}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, accounts: toNumber(value) }))
-            }
-          />
-          <Switch
-            label="Rol activo"
-            checked={draft.active}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, active: event.currentTarget.checked }))
-            }
-          />
+          <Text size="xs" c="dimmed">
+            {draftPermissions.length} de {catalog.length} permisos seleccionados. Solo el rol
+            Admin puede aplicar este cambio.
+          </Text>
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button onClick={() => void handleSave()} loading={saving}>
               Guardar
             </Button>
           </Group>
