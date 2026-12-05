@@ -266,26 +266,27 @@ html[data-mantine-color-scheme] body {
 /* ==========================================================================
    8. HOME
    ========================================================================== */
-[data-mantine-color-scheme='dark'] .pedestalHeroInner {
+/* el hero y "acerca de" usan reglas anidadas: se repite la ruta completa para ganarles */
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner {
   background-color: rgba(20, 18, 16, 0.82);
 }
 
-[data-mantine-color-scheme='dark'] .pedestalHeroPrimaryBtn {
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner .pedestalHeroPrimaryBtn {
   background-color: hsl(30, 15%, 92%);
   color: hsl(24, 10%, 8%);
 }
 
-[data-mantine-color-scheme='dark'] .pedestalHeroPrimaryBtn:hover {
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner .pedestalHeroPrimaryBtn:hover {
   background-color: hsl(30, 10%, 78%);
 }
 
-[data-mantine-color-scheme='dark'] .pedestalHeroSecondaryBtn {
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner .pedestalHeroSecondaryBtn {
   background-color: #221e1a;
   color: #f0ece7;
   border-color: #4a413a;
 }
 
-[data-mantine-color-scheme='dark'] .pedestalHeroSecondaryBtn:hover {
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner .pedestalHeroSecondaryBtn:hover {
   background-color: #2a251f;
   border-color: #6b615a;
 }
@@ -310,10 +311,29 @@ html[data-mantine-color-scheme] body {
 
 [data-mantine-color-scheme='dark'] .pedestalAboutSection {
   background: #1a1714;
+  color: #e8e2db;
 }
 
-[data-mantine-color-scheme='dark'] .pedestalAboutCard {
-  background-color: rgba(255, 255, 255, 0.05);
+[data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutLeft .pedestalAboutDescription {
+  color: #d5ccc3;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard {
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid #322c27;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard .pedestalAboutDescription,
+[data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard .pedestalAboutCardText {
+  color: #ded6cd;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard .pedestalAboutCardTitle {
+  color: #f7f3ee;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutIcon {
+  color: #d9a441;
 }
 
 [data-mantine-color-scheme='dark'] .pedestalContactSubtitle {
