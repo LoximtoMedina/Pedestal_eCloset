@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
 import { IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
@@ -77,12 +76,6 @@ function Catalog() {
   const isLoading = usePageLoading();
 
   const { addItem } = useCart();
-
-  // otras propuestas de foto del banner: ?hero=pedestal o ?hero=textura
-  const [searchParams] = useSearchParams();
-  const heroParam = searchParams.get('hero');
-  const heroVariant =
-    heroParam === 'pedestal' || heroParam === 'textura' ? heroParam : null;
 
   // en pantallas chicas los filtros arrancan ocultos
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -164,8 +157,8 @@ function Catalog() {
     <main className="catalog-page">
       {/* HERO */}
       <section className="catalog-hero">
-        {/* Para poner la foto: .hero-image { background-image: url(...) } en el CSS */}
-        <div className={`hero-image${heroVariant ? ` hero-image--${heroVariant}` : ''}`} />
+        {/* la foto se declara en .hero-image (catalog.css) */}
+        <div className="hero-image" />
 
         <div className="hero-content">
           <span className="hero-subtitle">NUEVA COLECCIÓN</span>

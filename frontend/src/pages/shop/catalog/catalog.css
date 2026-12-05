@@ -48,7 +48,7 @@
     background: #ebe7e1;
 }
 
-/* Tres propuestas de foto; la del perchero es la que quedó por defecto */
+/* Foto del banner: perchero y pedestal sobre pared beige */
 .hero-image {
     position: absolute;
     inset: 0;
@@ -59,14 +59,12 @@
     background-image: url('../../../assets/catalogHeroBoutique.jpg');
 }
 
-.hero-image--pedestal {
-    background-position: 72% 65%;
-    background-image: url('../../../assets/catalogHeroPedestal.jpg');
-}
-
-.hero-image--textura {
-    background-position: center center;
-    background-image: url('../../../assets/catalogHeroTexture.jpg');
+/* el archivo 2x solo en pantallas anchas: si el navegador amplía el de 1568px,
+   la foto se ve suave a partir de 1920 */
+@media (min-width: 1568px) {
+    .hero-image {
+        background-image: url('../../../assets/catalogHeroBoutique2x.jpg');
+    }
 }
 
 /* Degradado para que el texto de la izquierda siempre se lea */
