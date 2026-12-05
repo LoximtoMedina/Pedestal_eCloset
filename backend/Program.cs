@@ -128,7 +128,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 // --- Autorización por permiso: cada [Authorize(Policy = "inventory.read")]
 //     exige el claim "permission" que emite AuthService al iniciar sesión ---
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // Desbloquear cuentas: solo jefes de tienda hacia arriba.
+    options.AddPolicy(ManagementRoles.AccountUnlockPolicy, policy =>
+        policy.RequireRole(ManagementRoles.All));
+});
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddScoped<AuditService>();
@@ -184,3 +189,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Expuesta para los tests de integración (WebApplicationFactory<Program>).
+public partial class Program { }

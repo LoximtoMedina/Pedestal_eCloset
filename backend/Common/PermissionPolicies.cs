@@ -51,6 +51,22 @@ public static class PermissionCodes
     public const string SecurityDelete = "security.delete";
 }
 
+/// <summary>
+/// Roles con mando (jefe de tienda hacia arriba) que pueden ejecutar acciones
+/// operativas sobre cuentas ajenas, como desbloquearlas tras varios intentos
+/// fallidos. Se valida por rol y no por permiso porque los permisos sembrados no
+/// le dan seguridad (security.*) a los roles 2, 3 y 4.
+/// </summary>
+public static class ManagementRoles
+{
+    /// <summary>Política de autorización usada por los endpoints de cuentas.</summary>
+    public const string AccountUnlockPolicy = "account.unlock";
+
+    /// <summary>Admin, gerente nacional, jefe de área y supervisor de tienda.</summary>
+    public static readonly string[] All =
+        ["Admin", "NationalManager", "AreaManager", "StoreSupervisor"];
+}
+
 /// <summary>Exigencia de un permiso concreto sobre el token del usuario.</summary>
 public sealed class PermissionRequirement : IAuthorizationRequirement
 {

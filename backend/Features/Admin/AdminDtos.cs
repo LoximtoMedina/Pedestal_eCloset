@@ -102,6 +102,15 @@ public sealed class AssignRoleDto
     public int RoleId { get; set; }
 }
 
+/// <summary>Estado de la cuenta tras desbloquearla (POST api/admin/accounts/{id}/unlock).</summary>
+public sealed class AccountUnlockDto
+{
+    public int AccountId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public bool IsLocked { get; set; }
+    public int FailedAttempts { get; set; }
+}
+
 /// <summary>Rol efectivo de una cuenta (GET api/admin/accounts/{id}/roles).</summary>
 public sealed class AccountRoleDto
 {

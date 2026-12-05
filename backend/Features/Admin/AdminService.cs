@@ -826,6 +826,55 @@ public sealed class AdminService
     }
 
     /// <summary>
+    /// Desbloquea una cuenta que quedó bloqueada por intentos fallidos: limpia
+    /// IsLocked y reinicia FailedAttempts. Es idempotente: si la cuenta ya estaba
+    /// desbloqueada responde igual y no escribe auditoría.
+    /// </summary>
+    public async Task<ServiceResult<AccountUnlockDto>> UnlockAccountAsync(
+        int accountId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var account = await _db.Accounts
+            .FirstOrDefaultAsync(item => item.Id == accountId && item.Active, ct);
+
+        if (account is null)
+        {
+            return ServiceResult<AccountUnlockDto>.Fail(
+                404, "Cuenta no encontrada", "No existe una cuenta activa con ese id.");
+        }
+
+        if (!account.IsLocked)
+        {
+            return ServiceResult<AccountUnlockDto>.Ok(ToAccountUnlockDto(account));
+        }
+
+        var previousFailedAttempts = account.FailedAttempts;
+
+        account.IsLocked = false;
+        account.FailedAttempts = 0;
+        account.UpdatedAt = DateTime.UtcNow;
+
+        _audit.Log(
+            nameof(Account),
+            "UPDATE",
+            account.Id.ToString(),
+            user.GetAccountId(),
+            new { account.IsLocked, account.FailedAttempts },
+            oldValues: new { IsLocked = true, FailedAttempts = previousFailedAttempts });
+
+        await _db.SaveChangesAsync(ct);
+
+        return ServiceResult<AccountUnlockDto>.Ok(ToAccountUnlockDto(account));
+    }
+
+    private static AccountUnlockDto ToAccountUnlockDto(Account account) => new()
+    {
+        AccountId = account.Id,
+        Username = account.Username,
+        IsLocked = account.IsLocked,
+        FailedAttempts = account.FailedAttempts
+    };
+
+    /// <summary>
     /// Nivel de jerarquía más alto (número más bajo) que tiene el solicitante.
     /// Un usuario sin roles conocidos se trata como el nivel más bajo.
     /// </summary>
