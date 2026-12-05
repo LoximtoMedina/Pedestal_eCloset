@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
 import { IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
-import { toCartItem } from "../../../data/productos";
+import { useAuth } from "../../../hooks/authHook";
 import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
 import {
   getCatalog,
   getCatalogFilters,
+  getClothe,
   type CatalogFilters,
   type ClotheListItem,
 } from "../../../services/shopService";
@@ -76,7 +78,15 @@ function Catalog() {
   // estado de carga inicial mientras llegan los datos
   const isLoading = usePageLoading();
 
-  const { addItem } = useCart();
+  const { addVariant } = useCart();
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+
+  // id de la prenda que se está agregando y aviso del carrito
+  const [addingId, setAddingId] = useState<number | null>(null);
+  const [cartMessage, setCartMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(
+    null
+  );
 
   // en pantallas chicas los filtros arrancan ocultos
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -206,8 +216,44 @@ function Catalog() {
     resetList();
   };
 
-  // agrega al carrito con la primera talla y el primer color del producto
-  const addToCart = (product: Product) => addItem(toCartItem(product));
+  // agrega al carrito la primera variante con existencia (talla + color reales)
+  const addToCart = async (product: Product) => {
+    // el carrito es del cliente: sin sesión se pide iniciar y se vuelve aquí
+    if (!isAuthenticated) {
+      navigate("/login", { state: { redirectTo: "/shop/catalog" } });
+      return;
+    }
+
+    setAddingId(product.id);
+    setCartMessage(null);
+
+    try {
+      // el listado no trae variantes: se piden al detalle de la prenda
+      const detail = await getClothe(product.id);
+      const variant = detail.variants.find((item) => item.available > 0);
+
+      if (!variant) {
+        setCartMessage({
+          kind: "error",
+          text: `${detail.name} no tiene tallas con existencia.`,
+        });
+        return;
+      }
+
+      await addVariant(variant.id, 1);
+      setCartMessage({
+        kind: "ok",
+        text: `Agregado: ${detail.name} (${variant.sizeName} · ${variant.colorName}).`,
+      });
+    } catch (error: unknown) {
+      setCartMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : "No se pudo agregar al carrito.",
+      });
+    } finally {
+      setAddingId(null);
+    }
+  };
 
   // precios reales del catálogo; mientras no llegan, los deslizadores están quietos
   const minPrice = priceRange?.[0] ?? 0;
@@ -445,6 +491,16 @@ function Catalog() {
               </div>
             </div>
 
+            {/* aviso de "agregado al carrito" o del error que devolvió el backend */}
+            {cartMessage && (
+              <p
+                className={`cart-feedback cart-feedback--${cartMessage.kind}`}
+                role={cartMessage.kind === "error" ? "alert" : "status"}
+              >
+                {cartMessage.text}
+              </p>
+            )}
+
             {/* error del listado */}
             {listError ? (
               <div className="catalog-empty" role="alert">
@@ -460,13 +516,13 @@ function Catalog() {
               </div>
             ) : visibleProducts.length > 0 ? (
               <>
-                <div className="products-grid">
+                <div className="products-grid" aria-busy={addingId !== null}>
                   {visibleProducts.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
                       link={`/shop/catalog/product-detail/${product.id}`}
-                      onAddToCart={addToCart}
+                      onAddToCart={(item) => void addToCart(item)}
                     />
                   ))}
                 </div>

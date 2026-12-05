@@ -7,158 +7,180 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useAuth } from "../hooks/authHook";
+import {
+  abandonCart,
+  addCartItem,
+  getCart,
+  removeCartItem,
+  updateCartItem,
+  type CartDto,
+  type CartItemDto,
+} from "../services/shopService";
 
 /*
-  Carrito compartido: catálogo, detalle, carrito y checkout leen y modifican LA MISMA lista.
+  Carrito del cliente autenticado, respaldado por el backend
+  (/api/shop/cart). Sin sesión no hay carrito: el catálogo manda a iniciar
+  sesión antes de agregar.
 
-  - Cada línea es un producto en una talla y un color. La misma playera en M y en L son
-    dos líneas distintas; si agregas la misma combinación otra vez, sube la cantidad.
-  - `id` identifica la línea (lo usan los componentes de abajo); `productId` es el id del
-    producto en el catálogo.
-  - El carrito se guarda en el navegador (localStorage), así que no se pierde al recargar.
-  - Cuando exista la API, este archivo cambia por dentro y las páginas siguen usando
-    useCart() igual.
+  - Cada línea es una variante real (clotheVariantId = talla + color).
+  - `id` es el id de la línea en el backend; con él se actualiza o se quita.
+  - El backend valida existencias en cada cambio y devuelve el carrito completo,
+    así que aquí solo se guarda lo que responde.
 */
 
-/** Una línea del carrito: un producto en UNA talla y UN color. */
+/** Una línea del carrito: una variante (talla + color) con su cantidad. */
 export type CartLine = {
-  id: number; // identificador de la línea del carrito
-  productId: number; // identificador del producto en el catálogo
-  name: string; // nombre que ve el cliente
-  size: string; // talla elegida ("M", "L", "Única"...)
-  color: string; // nombre del color elegido ("Negro", "Beige"...)
+  id: number; // id de la línea del carrito en el backend
+  variantId: number; // clotheVariantId
+  sku: string;
+  name: string;
+  size: string;
+  color: string;
   price: number; // precio de UNA unidad, en lempiras
-  quantity: number; // unidades en el carrito
-  image?: string; // ruta de la foto; si falta se muestra "IMG"
-};
-
-/** Lo que se manda a `addItem`: todavía no tiene id de línea y la cantidad es opcional. */
-export type NewCartLine = Omit<CartLine, "id" | "quantity"> & {
-  quantity?: number;
+  quantity: number;
+  image?: string;
 };
 
 type CartContextValue = {
   items: CartLine[];
   totalUnits: number; // suma de las cantidades
   subtotal: number; // suma de precio × cantidad
-  addItem: (item: NewCartLine) => void; // si la talla y el color ya están, suma a la cantidad
-  changeQuantity: (id: number, delta: number) => void; // id de la línea; +1 o -1 (mínimo 1)
-  removeItem: (id: number) => void; // id de la línea
-  clear: () => void;
+  error: string | null; // último error del carrito (permiso, stock, red)
+  addVariant: (variantId: number, quantity?: number) => Promise<void>;
+  changeQuantity: (id: number, delta: number) => Promise<void>; // +1 o -1 (mínimo 1)
+  removeItem: (id: number) => Promise<void>;
+  clear: () => Promise<void>;
+  refresh: () => Promise<void>;
 };
-
-const STORAGE_KEY = "pedestal_carrito";
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-/* ---------- lectura del carrito guardado ---------- */
+/** Mensaje legible de cualquier error lanzado por el cliente HTTP. */
+const messageOf = (error: unknown) =>
+  error instanceof Error && error.message.trim()
+    ? error.message
+    : "No se pudo actualizar el carrito.";
 
-/**
- * Carritos guardados con nombres viejos (nombre, talla, precio...) se convierten
- * a la forma actual, para que nada se vea vacío después de este cambio.
- */
-type LegacyLine = Partial<CartLine> & {
-  productoId?: number;
-  nombre?: string;
-  talla?: string;
-  precio?: number;
-  cantidad?: number;
-  imagen?: string;
-};
-
-const normalizeLine = (raw: LegacyLine): CartLine => ({
-  id: raw.id ?? 0,
-  productId: raw.productId ?? raw.productoId ?? raw.id ?? 0,
-  name: raw.name ?? raw.nombre ?? "",
-  size: raw.size ?? raw.talla ?? "Única",
-  color: raw.color ?? "Estándar",
-  price: raw.price ?? raw.precio ?? 0,
-  quantity: raw.quantity ?? raw.cantidad ?? 1,
-  image: raw.image ?? raw.imagen,
+/** Convierte la línea del backend en la línea que usan las vistas. */
+const toLine = (item: CartItemDto): CartLine => ({
+  id: item.id,
+  variantId: item.clotheVariantId,
+  sku: item.sku,
+  name: item.clotheName,
+  size: item.sizeName,
+  color: item.colorName,
+  price: item.unitPrice,
+  quantity: item.quantity,
+  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
+  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
 });
-
-/** Lee el carrito del navegador. Si hay cualquier error, arranca vacío. */
-function loadSavedCart(): CartLine[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    const data: unknown = stored ? JSON.parse(stored) : [];
-    if (!Array.isArray(data)) return [];
-    return (data as LegacyLine[]).map(normalizeLine);
-  } catch {
-    return [];
-  }
-}
 
 /* ---------- provider ---------- */
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartLine[]>(loadSavedCart);
+  const { isAuthenticated } = useAuth();
 
-  // cada vez que cambia el carrito, se guarda
-  useEffect(() => {
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const applyCart = useCallback((cart: CartDto) => {
+    setLines(cart.items.map(toLine));
+    setError(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!isAuthenticated) return;
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-    } catch {
-      /* almacenamiento bloqueado o lleno: el carrito sigue funcionando sin guardarse */
+      applyCart(await getCart());
+    } catch (caught) {
+      setError(messageOf(caught));
     }
-  }, [items]);
+  }, [isAuthenticated, applyCart]);
 
-  // agrega una línea nueva, o le suma cantidad si ya existe la misma talla y color
-  const addItem = useCallback((newItem: NewCartLine) => {
-    const { quantity = 1, ...rest } = newItem;
+  // al iniciar sesión se trae el carrito real; al salir se descarta lo guardado
+  useEffect(() => {
+    if (!isAuthenticated) return;
 
-    setItems((prev) => {
-      const existing = prev.find(
-        (line) =>
-          line.productId === rest.productId &&
-          line.size === rest.size &&
-          line.color === rest.color,
-      );
+    let cancelled = false;
 
-      if (existing) {
-        return prev.map((line) =>
-          line === existing
-            ? { ...line, quantity: line.quantity + quantity }
-            : line,
-        );
+    getCart()
+      .then((cart) => {
+        if (!cancelled) applyCart(cart);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(messageOf(caught));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, applyCart]);
+
+  // agrega una variante; el backend suma si ya existe esa talla y color
+  const addVariant = useCallback(
+    async (variantId: number, quantity = 1) => {
+      try {
+        applyCart(await addCartItem(variantId, quantity));
+      } catch (error) {
+        // el backend puede guardar la línea y fallar al armar la respuesta:
+        // se relee el carrito y, si la variante ya está, el alta valió
+        const cart = await getCart().catch(() => null);
+        if (cart) {
+          applyCart(cart);
+          if (cart.items.some((item) => item.clotheVariantId === variantId)) return;
+        }
+
+        throw error;
       }
+    },
+    [applyCart]
+  );
 
-      const nextId = prev.reduce((max, line) => Math.max(max, line.id), 0) + 1;
-      return [...prev, { ...rest, id: nextId, quantity }];
-    });
+  // el delta se aplica sobre la cantidad actual de la línea
+  const changeQuantity = useCallback(
+    async (id: number, delta: number) => {
+      const line = lines.find((item) => item.id === id);
+      if (!line) return;
+
+      const next = Math.max(1, line.quantity + delta);
+      if (next === line.quantity) return;
+
+      applyCart(await updateCartItem(id, next));
+    },
+    [lines, applyCart]
+  );
+
+  const removeItem = useCallback(
+    async (id: number) => {
+      applyCart(await removeCartItem(id));
+    },
+    [applyCart]
+  );
+
+  const clear = useCallback(async () => {
+    await abandonCart();
+    setLines([]);
+    setError(null);
   }, []);
 
-  // suma o resta unidades a una línea (nunca baja de 1)
-  const changeQuantity = useCallback((id: number, delta: number) => {
-    setItems((prev) =>
-      prev.map((line) =>
-        line.id === id
-          ? { ...line, quantity: Math.max(1, line.quantity + delta) }
-          : line,
-      ),
-    );
-  }, []);
+  const value = useMemo<CartContextValue>(() => {
+    // sin sesión el carrito se ve vacío, aunque el backend ya no se consulte
+    const items = isAuthenticated ? lines : [];
 
-  // quita una línea completa
-  const removeItem = useCallback((id: number) => {
-    setItems((prev) => prev.filter((line) => line.id !== id));
-  }, []);
-
-  // vacía el carrito
-  const clear = useCallback(() => setItems([]), []);
-
-  const value = useMemo<CartContextValue>(
-    () => ({
+    return {
       items,
       totalUnits: items.reduce((sum, line) => sum + line.quantity, 0),
       subtotal: items.reduce((sum, line) => sum + line.price * line.quantity, 0),
-      addItem,
+      error,
+      addVariant,
       changeQuantity,
       removeItem,
       clear,
-    }),
-    [items, addItem, changeQuantity, removeItem, clear],
-  );
+      refresh,
+    };
+  }, [isAuthenticated, lines, error, addVariant, changeQuantity, removeItem, clear, refresh]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

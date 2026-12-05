@@ -13,6 +13,7 @@ import './styles/darkMode.css';
 import { MantineProvider } from '@mantine/core';
 import { BrowserRouter } from 'react-router';
 import { AuthProvider } from './context/authContext';
+import { CartProvider } from './context/CartContext';
 import AppRoutes from './routes/appRoutes';
 
 
@@ -28,11 +29,14 @@ import AppRoutes from './routes/appRoutes';
 function App() {
   return (
     <AuthProvider>
-      <MantineProvider defaultColorScheme="auto">
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-      </MantineProvider>
+      {/* el carrito depende de la sesión: va dentro de AuthProvider */}
+      <CartProvider>
+        <MantineProvider defaultColorScheme="auto">
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </MantineProvider>
+      </CartProvider>
     </AuthProvider>
   );
 }

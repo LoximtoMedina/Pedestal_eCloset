@@ -158,7 +158,7 @@ function Cart() {
   const isLoading = usePageLoading();
 
   const navigate = useNavigate();
-  const { items, totalUnits, subtotal, changeQuantity, removeItem } = useCart();
+  const { items, totalUnits, subtotal, error, changeQuantity, removeItem } = useCart();
 
   const unitLabel = totalUnits === 1 ? "producto" : "productos";
 
@@ -193,6 +193,13 @@ function Cart() {
                 {totalUnits} {unitLabel}
               </span>
             </div>
+
+            {/* el backend puede rechazar la operación: permisos, stock, red */}
+            {error && (
+              <p className="cart-feedback cart-feedback--error" role="alert">
+                {error}
+              </p>
+            )}
 
             {/* lista de líneas o mensaje de carrito vacío */}
             {items.length > 0 ? (

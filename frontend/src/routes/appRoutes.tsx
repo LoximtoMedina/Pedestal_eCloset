@@ -2,7 +2,7 @@
 1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
 import { useState } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
 import {
   AREA_DASHBOARD_ROLES,
@@ -78,8 +78,12 @@ import Profile from '../pages/user/profile/profile';
 function AppRoutes() {
   const { isAuthenticated, user, login, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   // error visible del formulario de acceso (credenciales inválidas, cuenta bloqueada...)
   const [loginError, setLoginError] = useState<string | null>(null);
+  // página que pidió la sesión (p. ej. el catálogo): allí se vuelve al entrar
+  const redirectAfterLogin =
+    (location.state as { redirectTo?: string } | null)?.redirectTo ?? '/';
   // "Resumen General" siempre lleva al resumen del alcance del rol; no se usa
   // initialRoute porque el backend manda a los jefes de tienda al punto de venta.
   const dashboardTarget = getDashboardRoute(user?.roles?.[0]);
@@ -91,7 +95,7 @@ function AppRoutes() {
         path="/login"
         element={
           isAuthenticated ? (
-            <Navigate to="/" replace />
+            <Navigate to={redirectAfterLogin} replace />
           ) : (
             <Login
               errorMessage={loginError}
@@ -104,7 +108,7 @@ function AppRoutes() {
                   password: credentials.password,
                   rememberMe: credentials.rememberMe,
                 })
-                  .then(() => navigate('/'))
+                  .then(() => navigate(redirectAfterLogin))
                   .catch((error: unknown) => {
                     // el backend responde «Usuario o contraseña incorrectos.» u otro detalle
                     setLoginError(

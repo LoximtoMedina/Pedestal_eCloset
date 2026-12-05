@@ -1,6 +1,6 @@
 // Servicio de la tienda en línea. Los tipos reflejan los DTO del backend
 // (backend/Features/Shop/ShopDtos.cs). El catálogo es público: no exige token.
-import { apiGet, buildQuery, type PagedResult } from './apiClient';
+import { apiGet, apiPost, apiPut, apiRequest, buildQuery, type PagedResult } from './apiClient';
 
 /* ---------------------------- Catálogo ---------------------------------- */
 
@@ -28,6 +28,32 @@ export interface ClotheListItem {
   // valor de Clothe.ImageFileId: puede ser una URL o el publicId de Cloudinary
   imageUrl: string | null;
   hasStock: boolean;
+}
+
+// Variante de una prenda con su talla, color y existencias (VariantDto).
+export interface Variant {
+  id: number;
+  sku: string;
+  sizeId: number;
+  sizeName: string;
+  colorId: number;
+  colorName: string;
+  hexCode: string | null;
+  price: number;
+  available: number;
+}
+
+// Detalle de una prenda con todas sus variantes (ClotheDetailDto).
+export interface ClotheDetail {
+  id: number;
+  name: string;
+  brand: string | null;
+  description: string | null;
+  clotheTypeId: number;
+  clotheType: string;
+  imageUrl: string | null;
+  priceFrom: number;
+  variants: Variant[];
 }
 
 // Opción simple de los filtros (CatalogOptionDto): tipo, talla.
@@ -71,4 +97,60 @@ export function getCatalog(query: CatalogQuery = {}) {
 // Tipos, marcas, tallas, colores y rango de precio reales del catálogo.
 export function getCatalogFilters() {
   return apiGet<CatalogFilters>('/api/shop/catalog/filters');
+}
+
+// Detalle de una prenda con sus variantes (tallas y colores con existencia).
+export function getClothe(id: number) {
+  return apiGet<ClotheDetail>(`/api/shop/catalog/${id}`);
+}
+
+/* ----------------------------- Carrito ---------------------------------- */
+
+// Línea del carrito del cliente autenticado (CartItemDto).
+export interface CartItemDto {
+  id: number;
+  clotheVariantId: number;
+  sku: string;
+  clotheName: string;
+  sizeName: string;
+  colorName: string;
+  hexCode: string | null;
+  imageUrl: string | null;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+  availableStock: number;
+}
+
+// Carrito con sus líneas y totales (CartDto).
+export interface CartDto {
+  cartId: number | null;
+  items: CartItemDto[];
+  itemCount: number;
+  subTotal: number;
+}
+
+// Carrito ACTIVE de la cuenta; exige token con perfil de comprador.
+export function getCart() {
+  return apiGet<CartDto>('/api/shop/cart');
+}
+
+// Agrega una variante real (clotheVariantId) al carrito y devuelve el carrito.
+export function addCartItem(clotheVariantId: number, quantity = 1) {
+  return apiPost<CartDto>('/api/shop/cart/items', { clotheVariantId, quantity });
+}
+
+// Cambia la cantidad de una línea del carrito.
+export function updateCartItem(itemId: number, quantity: number) {
+  return apiPut<CartDto>(`/api/shop/cart/items/${itemId}`, { quantity });
+}
+
+// Quita una línea del carrito y devuelve el carrito actualizado.
+export function removeCartItem(itemId: number) {
+  return apiRequest<CartDto>(`/api/shop/cart/items/${itemId}`, { method: 'DELETE' });
+}
+
+// Abandona el carrito activo (el backend responde 204).
+export function abandonCart() {
+  return apiRequest<void>('/api/shop/cart', { method: 'DELETE' });
 }
