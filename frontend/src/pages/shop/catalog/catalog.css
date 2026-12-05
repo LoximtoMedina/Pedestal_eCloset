@@ -45,13 +45,20 @@
     background: #ebe7e1;
 }
 
-/* Aquí va la foto del banner:
-   background-image: url("/img/banner.jpg"); */
+/* Dos propuestas de foto: se queda la que se elija y se borra la otra */
 .hero-image {
     position: absolute;
     inset: 0;
     background-size: cover;
-    background-position: right center;
+    background-repeat: no-repeat;
+    /* el abrigo y su pedestal viven en el tercio derecho del archivo */
+    background-position: 72% 65%;
+    background-image: url('../../../assets/catalogHeroPedestal.jpg');
+}
+
+.hero-image--textura {
+    background-position: center center;
+    background-image: url('../../../assets/catalogHeroTexture.jpg');
 }
 
 /* Degradado para que el texto de la izquierda siempre se lea */
