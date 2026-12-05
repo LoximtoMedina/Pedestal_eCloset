@@ -29,12 +29,15 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<PedestalDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// --- CORS para el frontend en http://localhost:5173 ---
+// --- CORS: orígenes permitidos desde configuración (Cors:AllowedOrigins) ---
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["http://localhost:5173"];
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
     {
-        policy.WithOrigins("http://localhost:5173")
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
