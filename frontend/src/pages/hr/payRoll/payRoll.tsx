@@ -65,6 +65,9 @@ function PayRoll() {
 
   const [rows, setRows] = useState<PayrollItem[]>([]);
   const [stores, setStores] = useState<{ value: string; label: string }[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -77,20 +80,28 @@ function PayRoll() {
     storeId: '',
   });
 
-  // Trae las planillas registradas y las tiendas para el filtro.
-  const loadData = useCallback(async () => {
+  // Trae una página de planillas; la primera reemplaza y las siguientes se suman.
+  const loadData = useCallback(async (targetPage = 1) => {
     try {
       setError(null);
       const [payrollPage, storePage] = await Promise.all([
-        listPayroll({ page: 1, pageSize: 100 }),
-        listStores({ page: 1, pageSize: 100 }).catch(() => null),
+        listPayroll({ page: targetPage, pageSize: 100 }),
+        targetPage === 1
+          ? listStores({ page: 1, pageSize: 100 }).catch(() => null)
+          : Promise.resolve(null),
       ]);
-      setRows(payrollPage.items);
-      setStores(
-        (storePage?.items ?? [])
-          .filter((store) => store.active)
-          .map((store) => ({ value: String(store.id), label: store.name }))
+      setRows((current) =>
+        targetPage === 1 ? payrollPage.items : [...current, ...payrollPage.items]
       );
+      setTotal(payrollPage.total);
+      setPage(targetPage);
+      if (storePage) {
+        setStores(
+          storePage.items
+            .filter((store) => store.active)
+            .map((store) => ({ value: String(store.id), label: store.name }))
+        );
+      }
     } catch (loadError) {
       setError(
         loadError instanceof Error ? loadError.message : 'No se pudo cargar la planilla.'
@@ -101,8 +112,15 @@ function PayRoll() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    void loadData(1);
   }, [loadData]);
+
+  // Pide la siguiente página de 100 filas.
+  const handleLoadMore = async () => {
+    setLoadingMore(true);
+    await loadData(page + 1);
+    setLoadingMore(false);
+  };
 
   // Planillas que cumplen la búsqueda y el filtro de estado.
   const filteredRows = useMemo(() => {
@@ -153,7 +171,7 @@ function PayRoll() {
         storeId: draft.storeId ? Number(draft.storeId) : null,
       });
       closeForm();
-      await loadData();
+      await loadData(1);
     } catch (generateError) {
       setError(
         generateError instanceof Error
@@ -170,7 +188,7 @@ function PayRoll() {
     setError(null);
     try {
       await payPayroll(row.id, new Date().toISOString().slice(0, 10));
-      await loadData();
+      await loadData(1);
     } catch (payError) {
       setError(
         payError instanceof Error ? payError.message : 'No se pudo marcar como pagada.'
@@ -261,7 +279,7 @@ function PayRoll() {
             aria-label="Filtrar por estado de pago"
           />
           <Text size="xs" c="dimmed">
-            {filteredRows.length} de {rows.length}
+            {filteredRows.length} de {rows.length} cargadas · {total} en total
           </Text>
         </Group>
 
@@ -332,6 +350,15 @@ function PayRoll() {
             </Table.Tbody>
           </Table>
         </div>
+
+        {/* La API pagina de 100 en 100; aquí se piden las filas restantes. */}
+        {rows.length < total && (
+          <Group justify="center" mt="sm">
+            <Button variant="light" onClick={() => void handleLoadMore()} loading={loadingMore}>
+              Cargar más ({rows.length} de {total})
+            </Button>
+          </Group>
+        )}
       </Paper>
 
       {/* Formulario para generar la planilla */}
