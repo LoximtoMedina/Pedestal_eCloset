@@ -2,68 +2,103 @@
    1. DEPENDENCIAS DEL DASHBOARD NACIONAL
    ========================================================================== */
 
-import { Badge, Group, Paper, Progress, Table, Text, Title } from '@mantine/core';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Badge, Group, Loader, Paper, Progress, Table, Text, Title } from '@mantine/core';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import {
+  getNationalCompanyBalance,
+  listNationalAvgProfit,
+  listNationalTopCustomers,
+  type ChartPoint,
+  type NationalAreaAvgProfitRow,
+  type TopCustomerRow,
+} from '../../../services/dashboardService';
 import './nationalDashboard.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DEL DASHBOARD
+   2. UTILIDADES DE FORMATO
    ========================================================================== */
 
-// Consolidado de venta de un área con su variación contra el mes anterior.
-interface AreaPerformanceRow {
-  id: string;
-  area: string;
-  stores: number;
-  sales: string;
-  goal: number;
-  variation: number;
-}
+const formatMoney = (value: number) =>
+  `$${Math.round(value).toLocaleString('es-HN')}`;
 
-// Tienda destacada del mes por venta acumulada.
-interface TopStoreRow {
-  id: string;
-  store: string;
-  sales: string;
-  goal: number;
-}
+// Convierte 2026-11 en "nov 2026" para la tabla del balance consolidado.
+const formatMonth = (label: string) => {
+  const parsed = new Date(`${label.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return label;
+  return parsed.toLocaleDateString('es-HN', { month: 'short', year: 'numeric' });
+};
+
+const sumBy = (points: ChartPoint[], key: 'income' | 'expenses' | 'profit') =>
+  points.reduce((total, point) => total + Number(point[key] ?? 0), 0);
 
 /* ==========================================================================
-   3. DATOS SIMULADOS Y NAVEGACIÓN
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 
-// Desempeño consolidado por área.
-const areaRows: AreaPerformanceRow[] = [
-  { id: 'ap-1', area: 'Zona Centro', stores: 3, sales: '$1,084,400', goal: 94, variation: 8.4 },
-  { id: 'ap-2', area: 'Zona Norte', stores: 2, sales: '$412,300', goal: 86, variation: 3.1 },
-  { id: 'ap-3', area: 'Zona Sur', stores: 2, sales: '$298,100', goal: 79, variation: -2.6 },
-  { id: 'ap-4', area: 'Zona Occidente', stores: 2, sales: '$245,700', goal: 72, variation: 1.2 },
-  { id: 'ap-5', area: 'Tienda en Línea', stores: 1, sales: '$512,800', goal: 103, variation: 14.8 },
-];
-
-// Tiendas con mayor venta del mes a nivel nacional.
-const topStoreRows: TopStoreRow[] = [
-  { id: 'ts-1', store: 'Pedestal Online', sales: '$512,800', goal: 103 },
-  { id: 'ts-2', store: 'Tienda Centro', sales: '$486,000', goal: 94 },
-  { id: 'ts-3', store: 'Tienda Plaza Norte', sales: '$372,500', goal: 86 },
-  { id: 'ts-4', store: 'Tienda Galerías', sales: '$298,400', goal: 79 },
-];
-
-// Secciones que la vista inyecta en la barra lateral del dashboard.
-
-/* ==========================================================================
-   4. COMPONENTE PRINCIPAL
-   ========================================================================== */
 function NationalDashboard() {
-  // menú lateral filtrado con los permisos de la sesión
+  // menú lateral filtrado con los permisos y roles de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  // Paneles apilados de la columna derecha: meta nacional y ranking de tiendas.
+  // últimos seis meses, cerrados al día de hoy
+  const range = useMemo(() => {
+    const today = new Date();
+    const from = new Date(today.getFullYear(), today.getMonth() - 5, 1);
+    const iso = (date: Date) => date.toISOString().slice(0, 10);
+    return { from: iso(from), to: iso(today) };
+  }, []);
+
+  const [balance, setBalance] = useState<ChartPoint[]>([]);
+  const [areaProfits, setAreaProfits] = useState<NationalAreaAvgProfitRow[]>([]);
+  const [topCustomers, setTopCustomers] = useState<TopCustomerRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    Promise.all([
+      getNationalCompanyBalance(range),
+      listNationalAvgProfit(),
+      listNationalTopCustomers(5),
+    ])
+      .then(([balanceRows, profitRows, customerRows]) => {
+        if (cancelled) return;
+        setBalance(balanceRows);
+        setAreaProfits(profitRows);
+        setTopCustomers(customerRows);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'No se pudo cargar el dashboard nacional.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
+  const totalIncome = sumBy(balance, 'income');
+  const totalExpenses = sumBy(balance, 'expenses');
+  const totalProfit = sumBy(balance, 'profit');
+  const margin = totalIncome > 0 ? (totalProfit / totalIncome) * 100 : 0;
+  const bestArea = areaProfits[0];
+
+  // Columna derecha: meta consolidada y mejores clientes.
   const secondaryPaneItems: SplitterPaneConfig[] = [
     {
       paneId: 'national-goal',
@@ -72,33 +107,41 @@ function NationalDashboard() {
       paneContent: (
         <div className="nationalPaneSection">
           <Group justify="space-between" mb="xs">
-            <Title order={4}>Meta Nacional</Title>
+            <Title order={4}>Consolidado</Title>
             <Badge color="teal" variant="light">
-              88% alcanzado
+              {areaProfits.length} áreas
             </Badge>
           </Group>
           <Text size="sm" c="dimmed" mb="md">
-            $2.55M vendidos de un objetivo de $2.9M para el trimestre.
+            Utilidad de la empresa en los últimos seis meses.
           </Text>
-          <Progress value={88} size="lg" radius="md" color="teal" />
+          <Progress
+            value={Math.max(0, Math.min(100, margin))}
+            size="lg"
+            radius="md"
+            color={margin >= 25 ? 'teal' : margin >= 10 ? 'yellow' : 'red'}
+          />
+          <Text size="sm" mt="xs">
+            Margen del periodo: {margin.toFixed(0)}%
+          </Text>
           <div className="nationalKpiRow">
             <div>
               <Text size="xs" c="dimmed">
-                Tiendas activas
+                Ingresos
               </Text>
-              <Text fw={700}>8</Text>
+              <Text fw={700}>{formatMoney(totalIncome)}</Text>
             </div>
             <div>
               <Text size="xs" c="dimmed">
-                Ticket promedio
+                Egresos
               </Text>
-              <Text fw={700}>$1,180</Text>
+              <Text fw={700}>{formatMoney(totalExpenses)}</Text>
             </div>
             <div>
               <Text size="xs" c="dimmed">
-                Áreas en meta
+                Utilidad
               </Text>
-              <Text fw={700}>3 de 5</Text>
+              <Text fw={700}>{formatMoney(totalProfit)}</Text>
             </div>
           </div>
         </div>
@@ -111,33 +154,39 @@ function NationalDashboard() {
       paneContent: (
         <div className="nationalPaneSection">
           <Title order={4} mb="xs">
-            Tiendas Destacadas
+            Mejores Clientes
           </Title>
           <Text size="sm" c="dimmed" mb="sm">
-            Mejor venta acumulada del mes en toda la operación.
+            Quiénes han comprado más en toda la operación.
           </Text>
-          {topStoreRows.map((row) => (
-            <div key={row.id} className="nationalRankRow">
-              <Group justify="space-between" mb={4}>
-                <Text size="sm" fw={600}>
-                  {row.store}
+          {topCustomers.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              Sin clientes con compras registradas.
+            </Text>
+          ) : (
+            topCustomers.map((customer) => (
+              <div key={customer.personId} className="nationalRankRow">
+                <Group justify="space-between" mb={4}>
+                  <Text size="sm" fw={600}>
+                    {customer.customerName ?? `Cliente ${customer.personId}`}
+                  </Text>
+                  <Text size="sm">{formatMoney(customer.totalSpent)}</Text>
+                </Group>
+                <Text size="xs" c="dimmed">
+                  {customer.billCount} compras
+                  {customer.lastPurchaseDate
+                    ? ` · última ${new Date(customer.lastPurchaseDate).toLocaleDateString('es-HN')}`
+                    : ''}
                 </Text>
-                <Text size="sm">{row.sales}</Text>
-              </Group>
-              <Progress
-                value={row.goal}
-                size="sm"
-                radius="xl"
-                color={row.goal >= 90 ? 'teal' : row.goal >= 80 ? 'yellow' : 'orange'}
-              />
-            </div>
-          ))}
+              </div>
+            ))
+          )}
         </div>
       ),
     },
   ];
 
-  // Paneles laterales del espacio de trabajo: consolidado por área.
+  // Columna principal: balance consolidado y ranking de áreas.
   const primaryPaneItems: SplitterPaneConfig[] = [
     {
       paneId: 'national-overview',
@@ -152,30 +201,44 @@ function NationalDashboard() {
               </Text>
               <Title order={3}>Dashboard Nacional</Title>
               <Text size="sm" c="dimmed">
-                Venta, cumplimiento y variación de cada área frente al mes anterior.
+                Ingresos, egresos y ganancia promedio de cada área.
               </Text>
             </div>
             <Badge variant="outline" color="dark">
-              Noviembre 2026
+              Últimos 6 meses
             </Badge>
           </Group>
+
+          {error && (
+            <Alert color="red" variant="light" mb="md">
+              {error}
+            </Alert>
+          )}
 
           {/* Indicadores nacionales */}
           <div className="nationalStats">
             <Paper className="nationalStatCard" p="sm" radius="md" withBorder>
               <Text size="xs" c="dimmed">
-                Venta nacional
+                Ingresos nacionales
               </Text>
               <Text fw={700} size="lg">
-                $2.55M
+                {formatMoney(totalIncome)}
               </Text>
             </Paper>
             <Paper className="nationalStatCard" p="sm" radius="md" withBorder>
               <Text size="xs" c="dimmed">
-                Cumplimiento
+                Egresos nacionales
               </Text>
-              <Text fw={700} size="lg" c="teal">
-                88%
+              <Text fw={700} size="lg">
+                {formatMoney(totalExpenses)}
+              </Text>
+            </Paper>
+            <Paper className="nationalStatCard" p="sm" radius="md" withBorder>
+              <Text size="xs" c="dimmed">
+                Utilidad
+              </Text>
+              <Text fw={700} size="lg" c={totalProfit >= 0 ? 'teal' : 'red'}>
+                {formatMoney(totalProfit)}
               </Text>
             </Paper>
             <Paper className="nationalStatCard" p="sm" radius="md" withBorder>
@@ -183,68 +246,98 @@ function NationalDashboard() {
                 Áreas
               </Text>
               <Text fw={700} size="lg">
-                5
+                {areaProfits.length}
               </Text>
             </Paper>
-            <Paper className="nationalStatCard" p="sm" radius="md" withBorder>
-              <Text size="xs" c="dimmed">
-                Variación mensual
+          </div>
+
+          <Title order={5} mt="md" mb="xs">
+            Balance de la Empresa por Mes
+          </Title>
+          <div className="nationalTableWrap">
+            {loading ? (
+              <Loader size="sm" />
+            ) : balance.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                Sin movimientos en el periodo.
               </Text>
-              <Text fw={700} size="lg" c="teal">
-                +5.2%
-              </Text>
-            </Paper>
+            ) : (
+              <Table striped highlightOnHover verticalSpacing="xs">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Mes</Table.Th>
+                    <Table.Th>Ingresos</Table.Th>
+                    <Table.Th>Egresos</Table.Th>
+                    <Table.Th>Utilidad</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {balance.map((row) => (
+                    <Table.Tr key={row.label}>
+                      <Table.Td>{formatMonth(row.label)}</Table.Td>
+                      <Table.Td>{formatMoney(row.income)}</Table.Td>
+                      <Table.Td>{formatMoney(row.expenses)}</Table.Td>
+                      <Table.Td>{formatMoney(row.profit)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            )}
           </div>
 
           <Title order={5} mt="md" mb="xs">
             Desempeño por Área
           </Title>
           <div className="nationalTableWrap">
-            <Table striped highlightOnHover verticalSpacing="sm">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Área</Table.Th>
-                  <Table.Th>Tiendas</Table.Th>
-                  <Table.Th>Venta</Table.Th>
-                  <Table.Th>Cumplimiento</Table.Th>
-                  <Table.Th>Variación</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {areaRows.map((row) => (
-                  <Table.Tr key={row.id}>
-                    <Table.Td>
-                      <Text size="sm" fw={500}>
-                        {row.area}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>{row.stores}</Table.Td>
-                    <Table.Td>{row.sales}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" wrap="nowrap">
-                        <Progress
-                          value={row.goal}
-                          size="sm"
-                          radius="xl"
-                          color={row.goal >= 90 ? 'teal' : row.goal >= 80 ? 'yellow' : 'orange'}
-                          w={90}
-                        />
-                        <Text size="xs" c="dimmed">
-                          {row.goal}%
-                        </Text>
-                      </Group>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="sm" c={row.variation >= 0 ? 'teal' : 'red'} fw={600}>
-                        {row.variation >= 0 ? '+' : ''}
-                        {row.variation.toFixed(1)}%
-                      </Text>
-                    </Table.Td>
+            {areaProfits.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                Sin datos de ganancia por área.
+              </Text>
+            ) : (
+              <Table striped highlightOnHover verticalSpacing="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>#</Table.Th>
+                    <Table.Th>Área</Table.Th>
+                    <Table.Th>Ganancia promedio</Table.Th>
+                    <Table.Th>Por tienda</Table.Th>
+                    <Table.Th>Vs. empresa</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+                </Table.Thead>
+                <Table.Tbody>
+                  {areaProfits.map((row) => {
+                    const diff = row.avgMonthlyProfit - row.companyAvgPerArea;
+                    return (
+                      <Table.Tr key={row.workAreaId}>
+                        <Table.Td>{row.profitRank ?? '—'}</Table.Td>
+                        <Table.Td>
+                          <Text size="sm" fw={500}>
+                            {row.areaName}
+                          </Text>
+                        </Table.Td>
+                        <Table.Td>{formatMoney(row.avgMonthlyProfit)}</Table.Td>
+                        <Table.Td>{formatMoney(row.avgMonthlyProfitPerStore)}</Table.Td>
+                        <Table.Td>
+                          <Text size="sm" c={diff >= 0 ? 'teal' : 'red'} fw={600}>
+                            {diff >= 0 ? '+' : ''}
+                            {formatMoney(diff)}
+                          </Text>
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+            )}
           </div>
+
+          {bestArea && (
+            <Text size="xs" c="dimmed" mt="md">
+              Mejor área: {bestArea.areaName} con{' '}
+              {formatMoney(bestArea.avgMonthlyProfit)} de utilidad promedio mensual en{' '}
+              {bestArea.monthsCounted} meses.
+            </Text>
+          )}
         </div>
       ),
     },

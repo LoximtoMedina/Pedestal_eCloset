@@ -1,55 +1,81 @@
-import { Badge, Group, Progress, Table, Text, Title } from '@mantine/core';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Badge, Group, Loader, Progress, Table, Text, Title } from '@mantine/core';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import {
+  getAreaStoresBalance,
+  listAreaAvgProfit,
+  type AreaAvgProfitRow,
+  type ChartPoint,
+} from '../../../services/dashboardService';
 import './areaDashboard.css';
 
-// Define la estructura de cada fila en la tabla de rendimiento por tienda.
-interface StorePerformanceRow {
-  storeId: string;
-  storeName: string;
-  monthlySales: string;
-  goalCompletion: number;
-  stockStatus: 'Óptimo' | 'Bajo' | 'Crítico';
-}
+// Los dashboards devuelven decimales; se muestran como moneda sin céntimos.
+const formatMoney = (value: number) =>
+  `$${Math.round(value).toLocaleString('es-HN')}`;
 
-// Datos simulados para visualizar el comportamiento del dashboard de área.
-const areaStoresData: StorePerformanceRow[] = [
-  {
-    storeId: 'ST-01',
-    storeName: 'Tienda Centro',
-    monthlySales: '$42,800',
-    goalCompletion: 92,
-    stockStatus: 'Óptimo',
-  },
-  {
-    storeId: 'ST-02',
-    storeName: 'Tienda Plaza Norte',
-    monthlySales: '$36,150',
-    goalCompletion: 78,
-    stockStatus: 'Bajo',
-  },
-  {
-    storeId: 'ST-03',
-    storeName: 'Tienda Galerías',
-    monthlySales: '$29,400',
-    goalCompletion: 64,
-    stockStatus: 'Crítico',
-  },
-];
+// Suma una columna numérica de los puntos del balance.
+const sumBy = (points: ChartPoint[], key: 'income' | 'expenses' | 'profit') =>
+  points.reduce((total, point) => total + Number(point[key] ?? 0), 0);
 
-// Define las secciones de navegación que la vista inyecta en la barra lateral.
-
-// Renderiza la vista de Dashboard de Área utilizando contenedores divididos redimensionables.
+// Renderiza la vista de Dashboard de Área con los datos del alcance del usuario.
 function AreaDashboard() {
-  // Sincroniza los enlaces de navegación de esta vista con el DashboardLayout padre.
-  // menú lateral filtrado con los permisos de la sesión
+  // menú lateral filtrado con los permisos y roles de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  // Configura los paneles secundarios (apilados verticalmente) de la columna derecha.
+  // últimos seis meses, cerrados al día de hoy
+  const range = useMemo(() => {
+    const today = new Date();
+    const from = new Date(today.getFullYear(), today.getMonth() - 5, 1);
+    const iso = (date: Date) => date.toISOString().slice(0, 10);
+    return { from: iso(from), to: iso(today) };
+  }, []);
+
+  const [storesBalance, setStoresBalance] = useState<ChartPoint[]>([]);
+  const [areaProfits, setAreaProfits] = useState<AreaAvgProfitRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    // El backend resuelve el área del token; con Admin (sin área) devuelve todas.
+    Promise.all([getAreaStoresBalance(undefined, undefined, range), listAreaAvgProfit()])
+      .then(([balanceRows, profitRows]) => {
+        if (cancelled) return;
+        setStoresBalance(balanceRows);
+        setAreaProfits(profitRows);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'No se pudo cargar el dashboard del área.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
+  const totalIncome = sumBy(storesBalance, 'income');
+  const totalExpenses = sumBy(storesBalance, 'expenses');
+  const totalProfit = sumBy(storesBalance, 'profit');
+  const margin = totalIncome > 0 ? (totalProfit / totalIncome) * 100 : 0;
+  const bestArea = areaProfits[0];
+
+  // Columna derecha: ganancia promedio por área y comparativo del periodo.
   const secondaryPaneItems: SplitterPaneConfig[] = [
     {
       paneId: 'area-kpi-summary',
@@ -58,15 +84,39 @@ function AreaDashboard() {
       paneContent: (
         <div className="dashboardPaneSection">
           <Group justify="space-between" mb="xs">
-            <Title order={4}>Meta Mensual del Área</Title>
-            <Badge color="teal" variant="light">
-              84% alcanzado
-            </Badge>
+            <Title order={4}>Ganancia Promedio</Title>
+            {areaProfits.length > 0 && (
+              <Badge color="teal" variant="light">
+                {areaProfits.length} áreas
+              </Badge>
+            )}
           </Group>
           <Text size="sm" c="dimmed" mb="md">
-            Acumulado de ventas frente al objetivo proyectado para el trimestre.
+            Utilidad promedio mensual de las áreas del alcance.
           </Text>
-          <Progress value={84} size="lg" radius="md" color="teal" />
+
+          {areaProfits.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              Sin datos de ganancia registrados.
+            </Text>
+          ) : (
+            areaProfits.slice(0, 5).map((area) => (
+              <div key={area.workAreaId} className="dashboardAlertCard">
+                <Group justify="space-between" wrap="nowrap">
+                  <Text size="sm" fw={600}>
+                    {area.areaName}
+                  </Text>
+                  <Text size="sm" fw={700}>
+                    {formatMoney(area.avgMonthlyProfit)}
+                  </Text>
+                </Group>
+                <Text size="xs" c="dimmed">
+                  {formatMoney(area.avgMonthlyProfitPerStore)} por tienda ·{' '}
+                  {area.monthsCounted} meses
+                </Text>
+              </div>
+            ))
+          )}
         </div>
       ),
     },
@@ -77,17 +127,49 @@ function AreaDashboard() {
       paneContent: (
         <div className="dashboardPaneSection">
           <Title order={4} mb="xs">
-            Alertas de Reposición
+            Resumen del Periodo
           </Title>
           <Text size="sm" c="dimmed" mb="sm">
-            Sucursales que requieren transferencia interna de mercancía.
+            Últimos seis meses de las tiendas del alcance.
           </Text>
           <div className="dashboardAlertCard">
-            <Text size="sm" fw={600}>
-              Tienda Galerías — Línea Casual
-            </Text>
-            <Text size="xs" c="dimmed">
-              Stock por debajo del 15% mínimo configurado.
+            <Group justify="space-between">
+              <Text size="sm" fw={600}>
+                Ingresos
+              </Text>
+              <Text size="sm" fw={700}>
+                {formatMoney(totalIncome)}
+              </Text>
+            </Group>
+          </div>
+          <div className="dashboardAlertCard">
+            <Group justify="space-between">
+              <Text size="sm" fw={600}>
+                Egresos
+              </Text>
+              <Text size="sm" fw={700}>
+                {formatMoney(totalExpenses)}
+              </Text>
+            </Group>
+          </div>
+          <div className="dashboardAlertCard">
+            <Group justify="space-between">
+              <Text size="sm" fw={600}>
+                Utilidad
+              </Text>
+              <Text size="sm" fw={700}>
+                {formatMoney(totalProfit)}
+              </Text>
+            </Group>
+            <Progress
+              value={Math.max(0, Math.min(100, margin))}
+              size="sm"
+              radius="xl"
+              color={margin >= 25 ? 'teal' : margin >= 10 ? 'yellow' : 'red'}
+              mt="xs"
+            />
+            <Text size="xs" c="dimmed" mt={4}>
+              Margen del periodo: {margin.toFixed(0)}%
             </Text>
           </div>
         </div>
@@ -95,7 +177,7 @@ function AreaDashboard() {
     },
   ];
 
-  // Configura los paneles principales (lado a lado) del espacio de trabajo.
+  // Columna principal: comparativo de las tiendas del área.
   const primaryPaneItems: SplitterPaneConfig[] = [
     {
       paneId: 'area-sales-overview',
@@ -105,56 +187,82 @@ function AreaDashboard() {
         <div className="dashboardPaneSection">
           <Group justify="space-between" mb="md">
             <div>
-              <Title order={3}>Rendimiento por Tienda — Área Norte</Title>
+              <Title order={3}>Rendimiento por Tienda</Title>
               <Text size="sm" c="dimmed">
-                Arrastra el separador central para ajustar el ancho de los paneles.
+                Ingresos, egresos y utilidad de cada tienda del alcance.
               </Text>
             </div>
             <Badge variant="outline" color="dark">
-              Noviembre 2026
+              Últimos 6 meses
             </Badge>
           </Group>
 
-          {/* Espacio reservado para insertar tu gráfica de @mantine/charts */}
-          <div className="dashboardChartPlaceholder">
-            <Text size="sm" c="dimmed">
-              Contenedor de Gráfico Comparativo de Ventas
-            </Text>
-          </div>
+          {error && (
+            <Alert color="red" variant="light" mb="md">
+              {error}
+            </Alert>
+          )}
 
-          <Table striped highlightOnHover mt="md">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Tienda</Table.Th>
-                <Table.Th>Ventas</Table.Th>
-                <Table.Th>Cumplimiento</Table.Th>
-                <Table.Th>Inventario</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {areaStoresData.map((storeRow) => (
-                <Table.Tr key={storeRow.storeId}>
-                  <Table.Td>{storeRow.storeName}</Table.Td>
-                  <Table.Td>{storeRow.monthlySales}</Table.Td>
-                  <Table.Td>{storeRow.goalCompletion}%</Table.Td>
-                  <Table.Td>
-                    <Badge
-                      color={
-                        storeRow.stockStatus === 'Óptimo'
-                          ? 'teal'
-                          : storeRow.stockStatus === 'Bajo'
-                            ? 'yellow'
-                            : 'red'
-                      }
-                      variant="light"
-                    >
-                      {storeRow.stockStatus}
-                    </Badge>
-                  </Table.Td>
+          {bestArea && (
+            <div className="dashboardAlertCard">
+              <Text size="sm" fw={600}>
+                Área con mayor ganancia: {bestArea.areaName}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {formatMoney(bestArea.avgMonthlyProfit)} de utilidad promedio mensual.
+              </Text>
+            </div>
+          )}
+
+          {loading ? (
+            <Loader size="sm" mt="md" />
+          ) : storesBalance.length === 0 ? (
+            <Text size="sm" c="dimmed" mt="md">
+              Sin movimientos en el periodo.
+            </Text>
+          ) : (
+            <Table striped highlightOnHover mt="md">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Tienda / Área</Table.Th>
+                  <Table.Th>Ingresos</Table.Th>
+                  <Table.Th>Egresos</Table.Th>
+                  <Table.Th>Utilidad</Table.Th>
+                  <Table.Th>Margen</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                {storesBalance.map((row) => {
+                  const rowMargin =
+                    row.income > 0 ? (row.profit / row.income) * 100 : 0;
+                  return (
+                    <Table.Tr key={row.label}>
+                      <Table.Td>{row.label}</Table.Td>
+                      <Table.Td>{formatMoney(row.income)}</Table.Td>
+                      <Table.Td>{formatMoney(row.expenses)}</Table.Td>
+                      <Table.Td>{formatMoney(row.profit)}</Table.Td>
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap">
+                          <Progress
+                            value={Math.max(0, Math.min(100, rowMargin))}
+                            size="sm"
+                            radius="xl"
+                            color={
+                              rowMargin >= 25 ? 'teal' : rowMargin >= 10 ? 'yellow' : 'red'
+                            }
+                            w={80}
+                          />
+                          <Text size="xs" c="dimmed">
+                            {rowMargin.toFixed(0)}%
+                          </Text>
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })}
+              </Table.Tbody>
+            </Table>
+          )}
         </div>
       ),
     },
