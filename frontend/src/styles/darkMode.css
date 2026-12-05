@@ -3,8 +3,10 @@
    Un "espresso" cálido en lugar de gris: la tienda vive en tonos café y crema,
    así que de noche mantiene la misma familia cromática con tres niveles de
    superficie, hairlines bronce y botones en hueso.
+   Se usa :root[...] para ganarle a los tokens que Mantine declara con la
+   misma forma y que dejaban los textos secundarios en gris frío.
    ========================================================================== */
-[data-mantine-color-scheme='dark'] {
+:root[data-mantine-color-scheme='dark'] {
   color-scheme: dark;
 
   /* superficies: fondo, tarjeta y tarjeta elevada */
@@ -359,6 +361,11 @@
    El hero y "acerca de" usan reglas anidadas: se repite la ruta completa
    para ganarles por especificidad.
    ========================================================================== */
+/* el patrón del hero trae su propio fondo claro: en oscuro se usa la variante */
+[data-mantine-color-scheme='dark'] .pedestalHeroWrapper {
+  background-image: url('../assets/PedestalPatternDark.svg');
+}
+
 [data-mantine-color-scheme='dark'] .pedestalHeroWrapper .pedestalHeroInner {
   background-color: rgba(14, 12, 10, 0.86);
   border: 1px solid var(--line);
@@ -492,6 +499,11 @@
 
 [data-mantine-color-scheme='dark'] .pedestalMenuItem:hover {
   background-color: var(--surface-2);
+}
+
+/* el logo es negro: en oscuro se invierte para que se vea sobre el header */
+[data-mantine-color-scheme='dark'] :is(.logo img, .pedestalSidebarBrandLogo) {
+  filter: invert(1);
 }
 
 [data-mantine-color-scheme='dark'] .mobileBurger {
