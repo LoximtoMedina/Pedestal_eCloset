@@ -2,152 +2,229 @@
    1. DEPENDENCIAS DEL DASHBOARD DE TIENDA
    ========================================================================== */
 
-import { Badge, Group, Paper, Progress, Table, Text, Title } from '@mantine/core';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Group,
+  Loader,
+  Paper,
+  Progress,
+  Table,
+  Text,
+  Title,
+} from '@mantine/core';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
+import { useStoreScope } from '../../../hooks/useStoreScope';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import {
+  getStoreBalance,
+  listStoreAvgProfit,
+  listStoreEmployeeOfTheMonth,
+  listStoreLowStock,
+  listStoreTopProducts,
+  type ChartPoint,
+  type EmployeeSalesRow,
+  type LowStockRow,
+  type StoreAvgProfitRow,
+  type TopProductRow,
+} from '../../../services/dashboardService';
 import './storeDashboard.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DEL DASHBOARD
+   2. UTILIDADES DE FORMATO
    ========================================================================== */
 
-// Avance de venta de un departamento de la tienda.
-interface StoreDepartmentRow {
-  id: string;
-  department: string;
-  sales: string;
-  share: number;
-  goal: number;
-}
+// Los dashboards devuelven decimales; se muestran como moneda sin céntimos.
+const formatMoney = (value: number) =>
+  `$${Math.round(value).toLocaleString('es-HN')}`;
 
-// Producto con más salida durante el mes.
-interface StoreTopProductRow {
-  id: string;
-  product: string;
-  sku: string;
-  units: number;
-  sales: string;
-}
+// Convierte 2026-11 (o 2026-11-01) en "Nov 2026" para las tablas.
+const formatMonth = (label: string) => {
+  const parsed = new Date(`${label.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return label;
+  return parsed.toLocaleDateString('es-HN', { month: 'short', year: 'numeric' });
+};
 
-// Aviso operativo del turno.
-interface StoreAlert {
-  id: string;
-  title: string;
-  detail: string;
-  tone: 'danger' | 'warning' | 'info';
-}
+// Suma una columna de los puntos del balance.
+const sumBy = (points: ChartPoint[], key: keyof ChartPoint) =>
+  points.reduce((total, point) => total + Number(point[key] ?? 0), 0);
 
 /* ==========================================================================
-   3. DATOS SIMULADOS Y NAVEGACIÓN
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 
-// Venta por departamento frente a su objetivo mensual.
-const departmentRows: StoreDepartmentRow[] = [
-  { id: 'dp-1', department: 'Mujer', sales: '$186,400', share: 38, goal: 96 },
-  { id: 'dp-2', department: 'Hombre', sales: '$142,300', share: 29, goal: 88 },
-  { id: 'dp-3', department: 'Calzado', sales: '$78,900', share: 16, goal: 74 },
-  { id: 'dp-4', department: 'Accesorios', sales: '$52,400', share: 11, goal: 81 },
-  { id: 'dp-5', department: 'Niño', sales: '$26,000', share: 6, goal: 63 },
-];
-
-// Productos con mejor rotación en la tienda.
-const topProductRows: StoreTopProductRow[] = [
-  { id: 'tp-1', product: 'Blazer Olivia', sku: 'BLZ-104', units: 42, sales: '$48,300' },
-  { id: 'tp-2', product: 'Vestido Lumen', sku: 'VST-221', units: 38, sales: '$41,800' },
-  { id: 'tp-3', product: 'Jeans Atlas', sku: 'JNS-087', units: 61, sales: '$36,600' },
-  { id: 'tp-4', product: 'Botín Roca', sku: 'BTN-330', units: 27, sales: '$32,400' },
-  { id: 'tp-5', product: 'Bolso Marea', sku: 'BLS-112', units: 19, sales: '$28,500' },
-];
-
-// Avisos que el encargado debe atender durante el turno.
-const storeAlerts: StoreAlert[] = [
-  { id: 'al-1', title: 'Faltante en piso', detail: 'Blazer Olivia talla M — quedan 4 piezas en exhibición.', tone: 'danger' },
-  { id: 'al-2', title: 'Reposición pendiente', detail: 'Botín Roca talla 38 — 2 piezas disponibles en bodega.', tone: 'warning' },
-  { id: 'al-3', title: 'Devolución por autorizar', detail: 'Ticket 10482 por $1,860 espera validación del encargado.', tone: 'info' },
-];
-
-// Secciones que la vista inyecta en la barra lateral del dashboard.
-
-/* ==========================================================================
-   4. COMPONENTE PRINCIPAL
-   ========================================================================== */
 function StoreDashboard() {
-  // menú lateral filtrado con los permisos de la sesión
+  // menú lateral filtrado con los permisos y roles de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  // Paneles apilados de la columna derecha: meta y avisos del turno.
+  // tienda del token o selector (Admin y jefes de área no tienen tienda fija)
+  const { options, storeId, setStoreId, storeIdNumber, loading: storeLoading } =
+    useStoreScope();
+
+  // últimos seis meses, cerrados al día de hoy
+  const range = useMemo(() => {
+    const today = new Date();
+    const from = new Date(today.getFullYear(), today.getMonth() - 5, 1);
+    const iso = (date: Date) => date.toISOString().slice(0, 10);
+    return { from: iso(from), to: iso(today) };
+  }, []);
+
+  const [balance, setBalance] = useState<ChartPoint[]>([]);
+  const [topProducts, setTopProducts] = useState<TopProductRow[]>([]);
+  const [employeeOfMonth, setEmployeeOfMonth] = useState<EmployeeSalesRow[]>([]);
+  const [lowStock, setLowStock] = useState<LowStockRow[]>([]);
+  const [avgProfit, setAvgProfit] = useState<StoreAvgProfitRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (storeIdNumber === undefined) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    Promise.all([
+      getStoreBalance(storeIdNumber, range),
+      listStoreTopProducts(storeIdNumber, range, 5),
+      listStoreEmployeeOfTheMonth(storeIdNumber, range),
+      listStoreLowStock(storeIdNumber),
+      listStoreAvgProfit(storeIdNumber),
+    ])
+      .then(([balanceRows, productRows, employeeRows, lowStockRows, profitRows]) => {
+        if (cancelled) return;
+        setBalance(balanceRows);
+        setTopProducts(productRows);
+        setEmployeeOfMonth(employeeRows);
+        setLowStock(lowStockRows);
+        setAvgProfit(profitRows);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : 'No se pudo cargar el dashboard de la tienda.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storeIdNumber, range]);
+
+  const totalIncome = sumBy(balance, 'income');
+  const totalExpenses = sumBy(balance, 'expenses');
+  const totalProfit = sumBy(balance, 'profit');
+  const profitMargin = totalIncome > 0 ? (totalProfit / totalIncome) * 100 : 0;
+  const bestEmployee = employeeOfMonth[0];
+  const storeProfit = avgProfit[0];
+  const storeName =
+    options.find((option) => option.value === storeId)?.label ?? 'la tienda';
+
+  // Paneles apilados de la columna derecha: mejor empleado y faltantes.
   const secondaryPaneItems: SplitterPaneConfig[] = [
     {
-      paneId: 'store-goal',
+      paneId: 'store-best-employee',
       defaultSize: 45,
       minSize: 25,
       paneContent: (
         <div className="storePaneSection">
           <Group justify="space-between" mb="xs">
-            <Title order={4}>Meta del Mes</Title>
-            <Badge color="teal" variant="light">
-              93% alcanzado
-            </Badge>
+            <Title order={4}>Mejor Empleado</Title>
+            {storeProfit && (
+              <Badge color="teal" variant="light">
+                {formatMoney(storeProfit.avgMonthlyProfit)} / mes
+              </Badge>
+            )}
           </Group>
-          <Text size="sm" c="dimmed" mb="md">
-            $486,000 vendidos de un objetivo de $520,000 para noviembre.
-          </Text>
-          <Progress value={93} size="lg" radius="md" color="teal" />
+
+          {bestEmployee ? (
+            <>
+              <Text size="sm" c="dimmed" mb="md">
+                {bestEmployee.employeeName ?? 'Sin nombre'} lidera las ventas del
+                periodo con {bestEmployee.billCount} facturas.
+              </Text>
+              <Text fw={700} size="xl">
+                {formatMoney(bestEmployee.totalSold)}
+              </Text>
+              <Text size="xs" c="dimmed">
+                vendidos en {formatMonth(bestEmployee.periodMonth ?? '')}
+              </Text>
+            </>
+          ) : (
+            <Text size="sm" c="dimmed">
+              Todavía no hay ventas registradas en el periodo.
+            </Text>
+          )}
+
           <div className="storeKpiRow">
             <div>
               <Text size="xs" c="dimmed">
-                Ticket promedio
+                Ingresos acumulados
               </Text>
-              <Text fw={700}>$1,240</Text>
+              <Text fw={700}>{formatMoney(totalIncome)}</Text>
             </div>
             <div>
               <Text size="xs" c="dimmed">
-                Transacciones
+                Egresos acumulados
               </Text>
-              <Text fw={700}>392</Text>
-            </div>
-            <div>
-              <Text size="xs" c="dimmed">
-                Devoluciones
-              </Text>
-              <Text fw={700}>11</Text>
+              <Text fw={700}>{formatMoney(totalExpenses)}</Text>
             </div>
           </div>
         </div>
       ),
     },
     {
-      paneId: 'store-alerts',
+      paneId: 'store-low-stock',
       defaultSize: 55,
       minSize: 25,
       paneContent: (
         <div className="storePaneSection">
           <Title order={4} mb="xs">
-            Avisos del Turno
+            Faltantes por Comprar
           </Title>
           <Text size="sm" c="dimmed" mb="sm">
-            Pendientes operativos detectados por inventario y caja.
+            Variantes por debajo del mínimo; hay que reponerlas.
           </Text>
-          {storeAlerts.map((alert) => (
-            <div key={alert.id} className={`storeAlertCard storeAlertCard--${alert.tone}`}>
-              <Text size="sm" fw={600}>
-                {alert.title}
-              </Text>
-              <Text size="xs" c="dimmed">
-                {alert.detail}
-              </Text>
-            </div>
-          ))}
+          {lowStock.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              Ningún SKU está por debajo del mínimo.
+            </Text>
+          ) : (
+            lowStock.slice(0, 6).map((item) => (
+              <div
+                key={item.clotheVariantId}
+                className={`storeAlertCard storeAlertCard--${
+                  item.quantity === 0 ? 'danger' : 'warning'
+                }`}
+              >
+                <Text size="sm" fw={600}>
+                  {item.clotheName} · {item.sizeName} · {item.colorName}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {item.sku} — quedan {item.quantity} de un mínimo de{' '}
+                  {item.minStock}.
+                </Text>
+              </div>
+            ))
+          )}
         </div>
       ),
     },
   ];
 
-  // Paneles laterales del espacio de trabajo: indicadores y desglose de la tienda.
+  // Paneles laterales: indicadores y desglose real de la tienda.
   const primaryPaneItems: SplitterPaneConfig[] = [
     {
       paneId: 'store-sales-overview',
@@ -155,45 +232,68 @@ function StoreDashboard() {
       minSize: 40,
       paneContent: (
         <div className="storePaneSection">
-          <Group justify="space-between" mb="md">
+          <Group justify="space-between" mb="md" align="flex-end">
             <div>
               <Text size="xs" c="dimmed" fw={600} tt="uppercase">
-                Tienda Centro · Zona Centro
+                {storeName}
               </Text>
               <Title order={3}>Dashboard de Tienda</Title>
               <Text size="sm" c="dimmed">
-                Venta, surtido y pendientes del turno actual.
+                Ingresos, egresos y productos con más salida.
               </Text>
             </div>
-            <Badge variant="outline" color="dark">
-              Noviembre 2026
-            </Badge>
+            <Group gap="xs">
+              {(options.length > 1 || !storeId) && (
+                <select
+                  className="storeSelect"
+                  aria-label="Tienda"
+                  value={storeId}
+                  onChange={(event) => setStoreId(event.target.value)}
+                  disabled={storeLoading}
+                >
+                  {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <Badge variant="outline" color="dark">
+                Últimos 6 meses
+              </Badge>
+            </Group>
           </Group>
+
+          {error && (
+            <Alert color="red" variant="light" mb="md">
+              {error}
+            </Alert>
+          )}
 
           {/* Indicadores rápidos de la tienda */}
           <div className="storeStats">
             <Paper className="storeStatCard" p="sm" radius="md" withBorder>
               <Text size="xs" c="dimmed">
-                Venta del mes
+                Ingresos del periodo
               </Text>
               <Text fw={700} size="lg">
-                $486,000
+                {formatMoney(totalIncome)}
               </Text>
             </Paper>
             <Paper className="storeStatCard" p="sm" radius="md" withBorder>
               <Text size="xs" c="dimmed">
-                Cumplimiento
+                Egresos del periodo
               </Text>
-              <Text fw={700} size="lg" c="teal">
-                93%
+              <Text fw={700} size="lg">
+                {formatMoney(totalExpenses)}
               </Text>
             </Paper>
             <Paper className="storeStatCard" p="sm" radius="md" withBorder>
               <Text size="xs" c="dimmed">
-                Personal en turno
+                Utilidad
               </Text>
-              <Text fw={700} size="lg">
-                7 de 18
+              <Text fw={700} size="lg" c={totalProfit >= 0 ? 'teal' : 'red'}>
+                {formatMoney(totalProfit)}
               </Text>
             </Paper>
             <Paper className="storeStatCard" p="sm" radius="md" withBorder>
@@ -201,75 +301,103 @@ function StoreDashboard() {
                 SKU bajo mínimo
               </Text>
               <Text fw={700} size="lg" c="orange">
-                12
+                {lowStock.length}
               </Text>
             </Paper>
           </div>
 
           <Title order={5} mt="md" mb="xs">
-            Venta por Departamento
+            Ingresos vs Egresos por Mes
           </Title>
           <div className="storeTableWrap">
-            <Table striped highlightOnHover verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Departamento</Table.Th>
-                  <Table.Th>Venta</Table.Th>
-                  <Table.Th>Participación</Table.Th>
-                  <Table.Th>Meta</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {departmentRows.map((row) => (
-                  <Table.Tr key={row.id}>
-                    <Table.Td>{row.department}</Table.Td>
-                    <Table.Td>{row.sales}</Table.Td>
-                    <Table.Td>{row.share}%</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" wrap="nowrap">
-                        <Progress
-                          value={row.goal}
-                          size="sm"
-                          radius="xl"
-                          color={row.goal >= 85 ? 'teal' : row.goal >= 70 ? 'yellow' : 'red'}
-                          w={90}
-                        />
-                        <Text size="xs" c="dimmed">
-                          {row.goal}%
-                        </Text>
-                      </Group>
-                    </Table.Td>
+            {loading ? (
+              <Loader size="sm" />
+            ) : balance.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                Sin movimientos en el periodo.
+              </Text>
+            ) : (
+              <Table striped highlightOnHover verticalSpacing="xs">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Mes</Table.Th>
+                    <Table.Th>Ingresos</Table.Th>
+                    <Table.Th>Egresos</Table.Th>
+                    <Table.Th>Utilidad</Table.Th>
+                    <Table.Th>Margen</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+                </Table.Thead>
+                <Table.Tbody>
+                  {balance.map((row) => {
+                    const margin =
+                      row.income > 0 ? (row.profit / row.income) * 100 : 0;
+                    return (
+                      <Table.Tr key={row.label}>
+                        <Table.Td>{formatMonth(row.label)}</Table.Td>
+                        <Table.Td>{formatMoney(row.income)}</Table.Td>
+                        <Table.Td>{formatMoney(row.expenses)}</Table.Td>
+                        <Table.Td>{formatMoney(row.profit)}</Table.Td>
+                        <Table.Td>
+                          <Group gap="xs" wrap="nowrap">
+                            <Progress
+                              value={Math.max(0, Math.min(100, margin))}
+                              size="sm"
+                              radius="xl"
+                              color={margin >= 25 ? 'teal' : margin >= 10 ? 'yellow' : 'red'}
+                              w={90}
+                            />
+                            <Text size="xs" c="dimmed">
+                              {margin.toFixed(0)}%
+                            </Text>
+                          </Group>
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+            )}
           </div>
 
           <Title order={5} mt="md" mb="xs">
             Productos con Mejor Rotación
           </Title>
           <div className="storeTableWrap">
-            <Table striped highlightOnHover verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Producto</Table.Th>
-                  <Table.Th>SKU</Table.Th>
-                  <Table.Th>Unidades</Table.Th>
-                  <Table.Th>Venta</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {topProductRows.map((row) => (
-                  <Table.Tr key={row.id}>
-                    <Table.Td>{row.product}</Table.Td>
-                    <Table.Td>{row.sku}</Table.Td>
-                    <Table.Td>{row.units}</Table.Td>
-                    <Table.Td>{row.sales}</Table.Td>
+            {topProducts.length === 0 ? (
+              <Text size="sm" c="dimmed">
+                Sin productos vendidos en el periodo.
+              </Text>
+            ) : (
+              <Table striped highlightOnHover verticalSpacing="xs">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Producto</Table.Th>
+                    <Table.Th>Tipo</Table.Th>
+                    <Table.Th>Unidades</Table.Th>
+                    <Table.Th>Venta</Table.Th>
                   </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+                </Table.Thead>
+                <Table.Tbody>
+                  {topProducts.map((row) => (
+                    <Table.Tr key={`${row.clotheId}-${row.periodMonth ?? ''}`}>
+                      <Table.Td>{row.clotheName}</Table.Td>
+                      <Table.Td>{row.clotheTypeName || '—'}</Table.Td>
+                      <Table.Td>{row.unitsSold}</Table.Td>
+                      <Table.Td>{formatMoney(row.revenue)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            )}
           </div>
+
+          {storeProfit && (
+            <Text size="xs" c="dimmed" mt="md">
+              Utilidad promedio mensual: {formatMoney(storeProfit.avgMonthlyProfit)} en{' '}
+              {storeProfit.monthsCounted} meses · margen del periodo:{' '}
+              {profitMargin.toFixed(0)}%.
+            </Text>
+          )}
         </div>
       ),
     },

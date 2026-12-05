@@ -58,13 +58,13 @@ const allNavSections: DashboardNavSection[] = [
       {
         label: 'Tienda',
         link: '/dashboards/store',
-        permission: 'sales.read',
+        permission: 'finance.read',
         roles: STORE_DASHBOARD_ROLES,
       },
       {
         label: 'Área',
         link: '/dashboards/area',
-        permission: 'sales.read',
+        permission: 'finance.read',
         roles: AREA_DASHBOARD_ROLES,
       },
       {

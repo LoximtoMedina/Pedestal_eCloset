@@ -15,6 +15,23 @@
   height: 100%;
 }
 
+/* Selector de tienda: se usa un <select> nativo porque el portal del Select de
+   Mantine no se despliega dentro del panel dividido. */
+.storeSelect {
+  height: 2.25rem;
+  padding: 0 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font-size: 0.85rem;
+  max-width: 220px;
+}
+
+.storeSelect:disabled {
+  opacity: 0.6;
+}
+
 /* Rejilla de indicadores rápidos dentro del panel principal */
 .storeStats {
   display: grid;
