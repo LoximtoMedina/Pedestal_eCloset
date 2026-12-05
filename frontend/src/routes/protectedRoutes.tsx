@@ -1,7 +1,7 @@
 /* ==========================================================================
 1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
-import { Navigate, Outlet } from 'react-router';
+import { Navigate, Outlet, useOutletContext } from 'react-router';
 import { useAuth } from '../hooks/authHook';
 
 /* ==========================================================================
@@ -21,6 +21,9 @@ function ProtectedRoute({
 }: ProtectedRoutesProps) {
   const { isAuthenticated, isLoadingSession, hasPermission } = useAuth();
 
+  // la guarda vive dentro del layout: debe reenviar su contexto al hijo
+  const outletContext = useOutletContext<unknown>();
+
   if (isLoadingSession) {
     return null;
   }
@@ -35,7 +38,7 @@ function ProtectedRoute({
     return <Navigate to="/" replace />;
   }
 
-  return <Outlet />;
+  return <Outlet context={outletContext} />;
 }
 
 export default ProtectedRoute;
