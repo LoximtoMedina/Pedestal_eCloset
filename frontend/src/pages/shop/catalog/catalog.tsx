@@ -23,8 +23,14 @@ const PAGE_SIZE = 24;
 
 type SortOrder = "popular" | "newest" | "price-asc" | "price-desc";
 
-/** Paso de los deslizadores según lo ancho del rango real de precios. */
-const priceStepFor = (min: number, max: number) => (max - min > 2000 ? 100 : 50);
+/**
+ * Paso de los deslizadores: el mayor que divida el rango exacto, para que los dos
+ * extremos reales del catálogo se puedan alcanzar sin que el pulgar se corra.
+ */
+const priceStepFor = (min: number, max: number) => {
+  const span = Math.round(max - min);
+  return [50, 25, 10, 5, 1].find((step) => span % step === 0) ?? 1;
+};
 
 /** Convierte la prenda del API en el producto que pinta la tarjeta. */
 const toProduct = (item: ClotheListItem): Product => ({
@@ -208,10 +214,13 @@ function Catalog() {
   const maxPrice = priceRange?.[1] ?? 1;
   const priceStep = priceStepFor(minPrice, maxPrice);
 
-  // posición de la barra de precio en porcentaje, para pintarla
-  const rangeWidth = Math.max(maxPrice - minPrice, 1);
-  const leftPercent = ((minPrice - (filters ? filters.minPrice : minPrice)) / rangeWidth) * 100;
-  const rightPercent = 100 - ((maxPrice - (filters ? filters.minPrice : minPrice)) / rangeWidth) * 100;
+  // posición de la barra de precio: siempre sobre el rango completo del catálogo,
+  // para que el relleno no se desplace al mover los deslizadores
+  const catalogMin = filters ? Math.floor(filters.minPrice) : minPrice;
+  const catalogMax = filters ? Math.ceil(filters.maxPrice) : maxPrice;
+  const catalogSpan = Math.max(catalogMax - catalogMin, 1);
+  const leftPercent = ((minPrice - catalogMin) / catalogSpan) * 100;
+  const rightPercent = 100 - ((maxPrice - catalogMin) / catalogSpan) * 100;
 
   // productos de la página ya ordenados (el backend no recibe el orden)
   const visibleProducts = useMemo(() => {

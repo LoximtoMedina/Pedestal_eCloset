@@ -232,12 +232,15 @@
 
 .sizes {
     display: flex;
+    /* las tallas del catálogo son muchas (XXS…3XL y números): que bajen de línea */
+    flex-wrap: wrap;
     gap: 0.4rem;
 }
 
 .sizes button {
-    flex: 1;
-    min-width: 0;
+    flex: 0 0 auto;
+    min-width: 42px;
+    padding: 0 0.55rem;
     height: 36px;
     border: 1px solid var(--line);
     border-radius: 8px;
