@@ -52,10 +52,6 @@ export function closeShift(id: number, payload: { closingAmount: number }) {
   return apiPost<ShiftSummary>(`/api/pos/shifts/${id}/close`, payload);
 }
 
-export function listShifts(storeId?: number) {
-  return apiGet<ShiftSummary[]>(`/api/pos/shifts${buildQuery({ storeId })}`);
-}
-
 /* --------------------------- Búsquedas ---------------------------------- */
 
 // Variante vendible con su existencia en la tienda (PosProductDto).
@@ -135,8 +131,4 @@ export interface PosReceipt {
 
 export function listBills(storeId?: number) {
   return apiGet<PosReceipt[]>(`/api/pos/bills${buildQuery({ storeId })}`);
-}
-
-export function cancelBill(id: number) {
-  return apiPost<PosReceipt>(`/api/pos/bills/${id}/cancel`);
 }

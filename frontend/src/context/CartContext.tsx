@@ -10,7 +10,6 @@ import {
 import { useAuth } from "../hooks/authHook";
 import { shopImageUrl } from "../utils/shopProduct";
 import {
-  abandonCart,
   addCartItem,
   getCart,
   removeCartItem,
@@ -49,7 +48,6 @@ type CartContextValue = {
   addVariant: (variantId: number, quantity?: number) => Promise<void>;
   changeQuantity: (id: number, delta: number) => Promise<void>; // +1 o -1 (mínimo 1)
   removeItem: (id: number) => Promise<void>;
-  clear: () => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -143,12 +141,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [applyCart]
   );
 
-  const clear = useCallback(async () => {
-    await abandonCart();
-    setLines([]);
-    setError(null);
-  }, []);
-
   const value = useMemo<CartContextValue>(() => {
     // sin sesión el carrito se ve vacío, aunque el backend ya no se consulte
     const items = isAuthenticated ? lines : [];
@@ -161,10 +153,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       addVariant,
       changeQuantity,
       removeItem,
-      clear,
       refresh,
     };
-  }, [isAuthenticated, lines, error, addVariant, changeQuantity, removeItem, clear, refresh]);
+  }, [isAuthenticated, lines, error, addVariant, changeQuantity, removeItem, refresh]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

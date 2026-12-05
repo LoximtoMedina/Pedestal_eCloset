@@ -4,12 +4,10 @@ import {
   Alert,
   Badge,
   Button,
-  Divider,
   Drawer,
   Group,
   Modal,
   NumberInput,
-  Paper,
   Select,
   Stack,
   Table,
@@ -414,12 +412,6 @@ function PosTerminal() {
         />
       </div>
 
-      {notice && (
-        <Text size="xs" c="red" mb={6} role="alert">
-          {notice}
-        </Text>
-      )}
-
       {/* Tabla de artículos en la venta */}
       <div className="pedestalPosLinesWrapper">
         <Table verticalSpacing="xs" highlightOnHover className="pedestalPosLinesTable">
@@ -649,6 +641,18 @@ function PosTerminal() {
         </Group>
       </header>
 
+      {notice && (
+        <Alert
+          color="red"
+          icon={<IconAlertCircle size={16} />}
+          role="alert"
+          mx="lg"
+          mt="sm"
+        >
+          {notice}
+        </Alert>
+      )}
+
       <div className="pedestalPosMainSplit">
         {!isCompact && leftTicketColumn}
         {rightPadColumn}
@@ -780,16 +784,6 @@ function PosTerminal() {
           </Table.Tbody>
         </Table>
       </Modal>
-
-      {/* Aviso del cobro pendiente */}
-      <Paper p="xs" radius="sm" withBorder style={{ margin: '0 12px 12px' }}>
-        <Divider mb={6} />
-        <Text size="xs" c="dimmed">
-          Cobro pendiente: el backend exige <code>PaymentMethodId</code> y no hay endpoint que
-          liste los métodos de pago. La venta se arma y el turno se controla; cobrar queda para
-          cuando exista ese listado.
-        </Text>
-      </Paper>
     </section>
   );
 }

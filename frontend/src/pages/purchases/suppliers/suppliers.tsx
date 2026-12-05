@@ -16,6 +16,7 @@ import {
   Text,
   TextInput,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
@@ -401,8 +402,9 @@ function Suppliers() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
-                      {/* una persona no se edita: el detalle no devuelve sus nombres */}
-                      {row.supplierType === 'J' && (
+                      {/* una persona no se edita: el detalle no devuelve su segundo nombre
+                          ni su segundo apellido y el PUT los borraría */}
+                      {row.supplierType === 'J' ? (
                         <ActionIcon
                           variant="subtle"
                           color="gray"
@@ -411,6 +413,17 @@ function Suppliers() {
                         >
                           <IconPencil size={16} />
                         </ActionIcon>
+                      ) : (
+                        <Tooltip label="Editar personas requiere que el backend devuelva y respete el segundo nombre y apellido.">
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Editar no disponible para ${row.name}`}
+                            disabled
+                          >
+                            <IconPencil size={16} />
+                          </ActionIcon>
+                        </Tooltip>
                       )}
                       <ActionIcon
                         variant="subtle"

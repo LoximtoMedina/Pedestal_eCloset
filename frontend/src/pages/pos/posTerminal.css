@@ -100,29 +100,6 @@
   letter-spacing: 0.05em;
 }
 
-.pedestalPosCustomerTabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-
-.pedestalPosTabActive {
-  background-color: hsl(241, 68%, 74%);
-  color: hsl(0, 0%, 8%);
-  font-weight: 700;
-  border: none;
-}
-
-.pedestalPosTabActive:hover {
-  background-color: hsl(241, 62%, 68%);
-}
-
-.pedestalPosTabNeutral {
-  color: hsl(0, 0%, 20%);
-  font-weight: 600;
-}
-
 .pedestalPosLinesWrapper {
   flex: 1;
   min-height: 150px;
@@ -158,44 +135,6 @@
   background-color: hsl(0, 0%, 100%);
 }
 
-.pedestalPosCategoryRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  align-items: center;
-}
-
-.pedestalPosLavenderTileBtn {
-  background-color: hsl(241, 68%, 74%);
-  color: hsl(0, 0%, 8%);
-}
-
-.pedestalPosLavenderTileBtn:hover {
-  background-color: hsl(241, 62%, 68%);
-}
-
-.pedestalPosCategoryTile {
-  background-color: hsla(241, 68%, 74%, 0.35);
-  color: hsl(0, 0%, 10%);
-  border: 1px solid hsla(241, 68%, 74%, 0.7);
-  border-radius: 6px;
-  padding: 0.45rem 0.85rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.pedestalPosCategoryTile:hover {
-  background-color: hsla(241, 68%, 74%, 0.6);
-}
-
-.pedestalPosCategoryTile--active {
-  background-color: hsl(0, 0%, 8%);
-  color: hsl(0, 0%, 100%);
-  border-color: hsl(0, 0%, 8%);
-}
-
 .pedestalPosQuickGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -222,8 +161,14 @@
 .pedestalPosProductImg {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--mantine-color-gray-1);
+  color: var(--mantine-color-gray-7);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 .pedestalPosProductPriceTag {
@@ -311,11 +256,6 @@
 .pedestalPosPaySaleBtn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.pedestalPosModalConfirmBtn {
-  background-color: hsl(0, 0%, 8%);
-  color: hsl(0, 0%, 100%);
 }
 
 /* Tablet (769px - 1024px) */

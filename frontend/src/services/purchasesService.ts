@@ -182,10 +182,6 @@ export function createPurchaseOrder(payload: PurchaseOrderPayload) {
   return apiPost<PurchaseOrderDetail>('/api/purchases/orders', payload);
 }
 
-export function updatePurchaseOrder(id: number, payload: PurchaseOrderPayload) {
-  return apiPut<PurchaseOrderDetail>(`/api/purchases/orders/${id}`, payload);
-}
-
 // DRAFT → SENT.
 export function sendPurchaseOrder(id: number) {
   return apiPost<PurchaseOrderDetail>(`/api/purchases/orders/${id}/send`);

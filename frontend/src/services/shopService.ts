@@ -150,11 +150,6 @@ export function removeCartItem(itemId: number) {
   return apiRequest<CartDto>(`/api/shop/cart/items/${itemId}`, { method: 'DELETE' });
 }
 
-// Abandona el carrito activo (el backend responde 204).
-export function abandonCart() {
-  return apiRequest<void>('/api/shop/cart', { method: 'DELETE' });
-}
-
 /* ---------------------------- Checkout ---------------------------------- */
 
 // Datos que exige el checkout (CheckoutRequestDto): tarjeta y dirección guardadas.
