@@ -1,18 +1,17 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE TIENDAS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
   Textarea,
@@ -20,106 +19,115 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  createStore,
+  deactivateStore,
+  listAreas,
+  listStores,
+  updateStore,
+  type AreaListItem,
+  type StoreListItem,
+  type StoreTypeCode,
+} from '../../../services/adminService';
 import './stores.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LAS TIENDAS
+   2. TIPOS Y AYUDANTES DE LAS TIENDAS
    ========================================================================== */
 
-// Tipo de punto de operación: sucursal física, almacén o tienda virtual.
-type StoreType = 'Física' | 'Almacén' | 'Virtual';
-
-// Tienda con su área, personal y venta del último mes.
-interface StoreRow {
-  id: string;
+// Borrador del formulario de alta y edición.
+interface StoreDraft {
+  id: number | null;
   name: string;
   direction: string;
-  type: StoreType;
-  area: string;
-  employees: number;
-  monthlySales: number;
-  registeredAt: string;
-  active: boolean;
+  storeType: StoreTypeCode;
+  workAreaId: string;
 }
 
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
-
 // Tipos de tienda que admite la base de datos (PHYSICAL / WAREHOUSE / VIRTUAL).
-const TYPE_OPTIONS: StoreType[] = ['Física', 'Almacén', 'Virtual'];
-
-// Color de la píldora según el tipo de tienda.
-const TYPE_COLORS: Record<StoreType, string> = {
-  Física: 'blue',
-  Almacén: 'orange',
-  Virtual: 'violet',
+const TYPE_LABELS: Record<StoreTypeCode, string> = {
+  PHYSICAL: 'Física',
+  WAREHOUSE: 'Almacén',
+  VIRTUAL: 'Virtual',
 };
 
-// Áreas a las que se puede asignar una tienda.
-const AREA_OPTIONS = [
-  'Zona Centro',
-  'Zona Norte',
-  'Zona Sur',
-  'Zona Occidente',
-  'Tienda en Línea',
-  'Zona Bajío',
-];
+// Color de la píldora según el tipo de tienda.
+const TYPE_COLORS: Record<StoreTypeCode, string> = {
+  PHYSICAL: 'blue',
+  WAREHOUSE: 'orange',
+  VIRTUAL: 'violet',
+};
 
 // Opciones del filtro de estado.
 const STATUS_OPTIONS = ['Todas', 'Activas', 'Inactivas'];
 
-// Formatea el monto con separador de miles.
-const formatMoney = (value: number) => `$${value.toLocaleString('es-MX')}`;
-
-// Tiendas de ejemplo mientras no existe la API de organización.
-const initialStores: StoreRow[] = [
-  { id: 'st-1', name: 'Tienda Centro', direction: 'Av. Juárez 480, Centro', type: 'Física', area: 'Zona Centro', employees: 18, monthlySales: 486000, registeredAt: '2019-03-01', active: true },
-  { id: 'st-2', name: 'Tienda Plaza Norte', direction: 'Blvd. Norte 1220, Plaza Norte', type: 'Física', area: 'Zona Norte', employees: 14, monthlySales: 372500, registeredAt: '2020-07-15', active: true },
-  { id: 'st-3', name: 'Tienda Galerías', direction: 'Calle 5 de Mayo 90, Galerías', type: 'Física', area: 'Zona Centro', employees: 12, monthlySales: 298400, registeredAt: '2021-04-20', active: true },
-  { id: 'st-4', name: 'Tienda Sur', direction: 'Av. Insurgentes 3005, Sur', type: 'Física', area: 'Zona Sur', employees: 11, monthlySales: 245900, registeredAt: '2021-09-10', active: true },
-  { id: 'st-5', name: 'Tienda Occidente', direction: 'Av. Vallarta 1500, Poniente', type: 'Física', area: 'Zona Occidente', employees: 10, monthlySales: 210300, registeredAt: '2022-02-28', active: true },
-  { id: 'st-6', name: 'Bodega Central', direction: 'Carr. Federal km 12, Industrial', type: 'Almacén', area: 'Zona Centro', employees: 9, monthlySales: 0, registeredAt: '2018-11-05', active: true },
-  { id: 'st-7', name: 'Bodega Norte', direction: 'Parque Industrial 220, Norte', type: 'Almacén', area: 'Zona Norte', employees: 6, monthlySales: 0, registeredAt: '2020-01-14', active: true },
-  { id: 'st-8', name: 'Pedestal Online', direction: 'Operación digital sin local físico', type: 'Virtual', area: 'Tienda en Línea', employees: 7, monthlySales: 512800, registeredAt: '2023-01-16', active: true },
-  { id: 'st-9', name: 'Tienda Bajío', direction: 'Av. López Mateos 700, Bajío', type: 'Física', area: 'Zona Bajío', employees: 0, monthlySales: 0, registeredAt: '2024-05-02', active: false },
-];
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
-
 // Tienda vacía que precarga el formulario de alta.
-const emptyStore: StoreRow = {
-  id: '',
+const emptyStore: StoreDraft = {
+  id: null,
   name: '',
   direction: '',
-  type: TYPE_OPTIONS[0]!,
-  area: AREA_OPTIONS[0]!,
-  employees: 0,
-  monthlySales: 0,
-  registeredAt: '',
-  active: true,
+  storeType: 'PHYSICAL',
+  workAreaId: '',
 };
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Stores() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<StoreRow[]>(initialStores);
+  const [rows, setRows] = useState<StoreListItem[]>([]);
+  const [areas, setAreas] = useState<AreaListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState('Todas');
   const [typeFilter, setTypeFilter] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('Todas');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<StoreRow>(emptyStore);
+  const [draft, setDraft] = useState<StoreDraft>(emptyStore);
+
+  // Trae las tiendas y las áreas (para el filtro y el formulario).
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [stores, areaPage] = await Promise.all([
+        listStores({ page: 1, pageSize: 100 }),
+        listAreas({ page: 1, pageSize: 100 }),
+      ]);
+      setRows(stores.items);
+      setAreas(areaPage.items.filter((area) => area.active));
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudieron cargar las tiendas.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Opciones de área para el formulario y el filtro.
+  const areaOptions = useMemo(
+    () => areas.map((area) => ({ value: String(area.id), label: area.name })),
+    [areas]
+  );
 
   // Tiendas que cumplen la búsqueda y los filtros activos.
   const filteredRows = useMemo(() => {
@@ -128,10 +136,11 @@ function Stores() {
       const matchesTerm =
         term.length === 0 ||
         row.name.toLowerCase().includes(term) ||
-        row.direction.toLowerCase().includes(term) ||
-        row.area.toLowerCase().includes(term);
-      const matchesArea = areaFilter === 'Todas' || row.area === areaFilter;
-      const matchesType = typeFilter === 'Todos' || row.type === typeFilter;
+        (row.direction ?? '').toLowerCase().includes(term) ||
+        row.workAreaName.toLowerCase().includes(term);
+      const matchesArea = areaFilter === 'Todas' || row.workAreaName === areaFilter;
+      const matchesType =
+        typeFilter === 'Todos' || TYPE_LABELS[row.storeType] === typeFilter;
       const matchesStatus =
         statusFilter === 'Todas' ||
         (statusFilter === 'Activas' ? row.active : !row.active);
@@ -140,11 +149,9 @@ function Stores() {
   }, [rows, search, areaFilter, typeFilter, statusFilter]);
 
   // Indicadores de la parte superior.
-  const physicalCount = rows.filter((row) => row.type === 'Física').length;
-  const warehouseCount = rows.filter((row) => row.type === 'Almacén').length;
-  const monthlySales = rows
-    .filter((row) => row.active)
-    .reduce((sum, row) => sum + row.monthlySales, 0);
+  const physicalCount = rows.filter((row) => row.storeType === 'PHYSICAL').length;
+  const warehouseCount = rows.filter((row) => row.storeType === 'WAREHOUSE').length;
+  const virtualCount = rows.filter((row) => row.storeType === 'VIRTUAL').length;
 
   // Abre el formulario vacío para registrar una tienda.
   const handleCreate = () => {
@@ -153,28 +160,64 @@ function Stores() {
   };
 
   // Abre el formulario con los datos de la tienda seleccionada.
-  const handleEdit = (row: StoreRow) => {
-    setDraft({ ...row });
+  const handleEdit = (row: StoreListItem) => {
+    setDraft({
+      id: row.id,
+      name: row.name,
+      direction: row.direction ?? '',
+      storeType: row.storeType,
+      workAreaId: String(row.workAreaId),
+    });
     openForm();
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega una tienda nueva.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
+  // Guarda el borrador: crea la tienda o actualiza la existente.
+  const handleSave = async () => {
+    if (!draft.name.trim() || !draft.workAreaId || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        name: draft.name.trim(),
+        direction: draft.direction.trim() || null,
+        storeType: draft.storeType,
+        workAreaId: Number(draft.workAreaId),
+      };
+
+      if (draft.id === null) {
+        await createStore(payload);
+      } else {
+        await updateStore(draft.id, payload);
       }
-      return [{ ...draft, id: `st-${Date.now()}` }, ...current];
-    });
-    closeForm();
+
+      closeForm();
+      await loadData();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo guardar la tienda.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Quita la tienda de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
+  // Borrado lógico de la tienda.
+  const handleDelete = async (row: StoreListItem) => {
+    setError(null);
+    try {
+      await deactivateStore(row.id);
+      await loadData();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'No se pudo desactivar la tienda.'
+      );
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="storesPage">
@@ -186,13 +229,19 @@ function Stores() {
           </Text>
           <Title order={3}>Tiendas</Title>
           <Text size="sm" c="dimmed">
-            Sucursales, almacenes y tienda virtual con su área y venta mensual.
+            Sucursales, almacenes y tienda virtual con su área asignada.
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
           Nueva tienda
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="storesStats">
@@ -222,10 +271,10 @@ function Stores() {
         </Paper>
         <Paper className="storesStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Venta del mes
+            Tiendas virtuales
           </Text>
-          <Text fw={700} size="lg">
-            {formatMoney(monthlySales)}
+          <Text fw={700} size="lg" c="violet">
+            {virtualCount}
           </Text>
         </Paper>
       </div>
@@ -241,7 +290,7 @@ function Stores() {
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todas', ...AREA_OPTIONS]}
+            data={['Todas', ...areas.map((area) => area.name)]}
             value={areaFilter}
             onChange={(value) => setAreaFilter(value ?? 'Todas')}
             allowDeselect={false}
@@ -249,7 +298,7 @@ function Stores() {
             aria-label="Filtrar por área"
           />
           <Select
-            data={['Todos', ...TYPE_OPTIONS]}
+            data={['Todos', ...Object.values(TYPE_LABELS)]}
             value={typeFilter}
             onChange={(value) => setTypeFilter(value ?? 'Todos')}
             allowDeselect={false}
@@ -276,9 +325,6 @@ function Stores() {
                 <Table.Th>Tienda</Table.Th>
                 <Table.Th>Tipo</Table.Th>
                 <Table.Th>Área</Table.Th>
-                <Table.Th>Personal</Table.Th>
-                <Table.Th>Venta del mes</Table.Th>
-                <Table.Th>Apertura</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
               </Table.Tr>
@@ -295,14 +341,11 @@ function Stores() {
                     </Text>
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color={TYPE_COLORS[row.type]}>
-                      {row.type}
+                    <Badge variant="light" color={TYPE_COLORS[row.storeType]}>
+                      {TYPE_LABELS[row.storeType]}
                     </Badge>
                   </Table.Td>
-                  <Table.Td>{row.area}</Table.Td>
-                  <Table.Td>{row.employees}</Table.Td>
-                  <Table.Td>{row.monthlySales > 0 ? formatMoney(row.monthlySales) : '—'}</Table.Td>
-                  <Table.Td>{row.registeredAt || '—'}</Table.Td>
+                  <Table.Td>{row.workAreaName}</Table.Td>
                   <Table.Td>
                     <Badge variant="light" color={row.active ? 'teal' : 'gray'}>
                       {row.active ? 'Activa' : 'Inactiva'}
@@ -321,8 +364,8 @@ function Stores() {
                       <ActionIcon
                         variant="subtle"
                         color="red"
-                        aria-label={`Eliminar tienda ${row.name}`}
-                        onClick={() => handleDelete(row.id)}
+                        aria-label={`Desactivar tienda ${row.name}`}
+                        onClick={() => void handleDelete(row)}
                       >
                         <IconTrash size={16} />
                       </ActionIcon>
@@ -332,7 +375,7 @@ function Stores() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={8}>
+                  <Table.Td colSpan={5}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay tiendas con esos filtros.
                     </Text>
@@ -348,7 +391,7 @@ function Stores() {
       <Modal
         opened={formOpened}
         onClose={closeForm}
-        title={draft.id ? 'Editar tienda' : 'Nueva tienda'}
+        title={draft.id === null ? 'Nueva tienda' : 'Editar tienda'}
         centered
       >
         <Stack gap="sm">
@@ -372,63 +415,37 @@ function Stores() {
           <Group grow>
             <Select
               label="Tipo"
-              data={TYPE_OPTIONS}
-              value={draft.type}
+              data={Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label }))}
+              value={draft.storeType}
               onChange={(value) =>
-                setDraft((current) => ({ ...current, type: (value as StoreType) ?? TYPE_OPTIONS[0]! }))
+                setDraft((current) => ({
+                  ...current,
+                  storeType: (value as StoreTypeCode) ?? 'PHYSICAL',
+                }))
               }
               allowDeselect={false}
             />
             <Select
               label="Área"
-              data={AREA_OPTIONS}
-              value={draft.area}
+              placeholder="Selecciona el área"
+              data={areaOptions}
+              value={draft.workAreaId || null}
               onChange={(value) =>
-                setDraft((current) => ({ ...current, area: value ?? AREA_OPTIONS[0]! }))
+                setDraft((current) => ({ ...current, workAreaId: value ?? '' }))
               }
               allowDeselect={false}
+              searchable
             />
           </Group>
-          <Group grow>
-            <NumberInput
-              label="Personal"
-              min={0}
-              value={draft.employees}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, employees: toNumber(value) }))
-              }
-            />
-            <NumberInput
-              label="Venta del mes"
-              min={0}
-              thousandSeparator=","
-              prefix="$"
-              value={draft.monthlySales}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, monthlySales: toNumber(value) }))
-              }
-            />
-          </Group>
-          <TextInput
-            type="date"
-            label="Fecha de apertura"
-            value={draft.registeredAt}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, registeredAt: event.currentTarget.value }))
-            }
-          />
-          <Switch
-            label="Tienda activa"
-            checked={draft.active}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, active: event.currentTarget.checked }))
-            }
-          />
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button
+              onClick={() => void handleSave()}
+              loading={saving}
+              disabled={!draft.name.trim() || !draft.workAreaId}
+            >
               Guardar
             </Button>
           </Group>
