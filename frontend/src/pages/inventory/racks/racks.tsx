@@ -29,9 +29,8 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
-import { useAuth } from '../../../hooks/authHook';
+import { useStoreScope } from '../../../hooks/useStoreScope';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
-import { listStores } from '../../../services/adminService';
 import {
   createCubicle,
   createRack,
@@ -57,12 +56,6 @@ interface RackDraft {
   storeId: string;
 }
 
-// Opción del selector de tienda.
-interface StoreOption {
-  value: string;
-  label: string;
-}
-
 // Opciones del filtro de estado.
 const STATUS_OPTIONS = ['Todas', 'Activas', 'Inactivas'];
 
@@ -74,11 +67,16 @@ function Racks() {
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const { user } = useAuth();
-  const sessionStoreId = user?.storeId ?? null;
+  // Tienda del alcance: la del token o la que elija un jefe de área o superior.
+  const {
+    options: storeOptions,
+    storeId,
+    setStoreId,
+    storeIdNumber,
+    loading: storeLoading,
+  } = useStoreScope();
 
   const [racks, setRacks] = useState<RackItem[]>([]);
-  const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -101,9 +99,12 @@ function Racks() {
 
   // Trae el árbol de estanterías de la tienda (o de todo el alcance del token).
   const loadRacks = useCallback(async () => {
+    if (storeIdNumber === undefined) {
+      return;
+    }
     try {
       setError(null);
-      setRacks(await listRacks());
+      setRacks(await listRacks(storeIdNumber));
     } catch (loadError) {
       setError(
         loadError instanceof Error ? loadError.message : 'No se pudieron cargar las estanterías.'
@@ -111,29 +112,11 @@ function Racks() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [storeIdNumber]);
 
   useEffect(() => {
     void loadRacks();
   }, [loadRacks]);
-
-  // Si la sesión no trae tienda (jefes de área o superiores) hay que elegirla.
-  useEffect(() => {
-    if (sessionStoreId !== null) {
-      setStoreOptions([{ value: String(sessionStoreId), label: 'Mi tienda' }]);
-      return;
-    }
-
-    listStores({ page: 1, pageSize: 100 })
-      .then((page) =>
-        setStoreOptions(
-          page.items
-            .filter((store) => store.active)
-            .map((store) => ({ value: String(store.id), label: store.name }))
-        )
-      )
-      .catch(() => setStoreOptions([]));
-  }, [sessionStoreId]);
 
   // Zonas presentes en los datos, para el filtro.
   const zoneOptions = useMemo(
@@ -296,8 +279,18 @@ function Racks() {
     }
   };
 
-  if (loading) {
+  if (loading || storeLoading) {
     return <PageSkeleton variant="list" />;
+  }
+
+  if (!storeId) {
+    return (
+      <section className="racksPage">
+        <Alert color="orange" icon={<IconAlertCircle size={16} />}>
+          Tu cuenta no tiene una tienda disponible para consultar el inventario.
+        </Alert>
+      </section>
+    );
   }
 
   const canSave = draft.rackNumber.trim().length > 0 && draft.zone.trim().length > 0 && Boolean(draft.storeId);
@@ -337,6 +330,17 @@ function Racks() {
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
+          {storeOptions.length > 1 && (
+            <Select
+              data={storeOptions}
+              value={storeId}
+              onChange={(value) => setStoreId(value ?? '')}
+              allowDeselect={false}
+              w={230}
+              searchable
+              aria-label="Tienda"
+            />
+          )}
           <Select
             data={zoneOptions}
             value={zoneFilter}

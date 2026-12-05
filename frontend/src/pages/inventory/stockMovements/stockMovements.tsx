@@ -28,6 +28,7 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useStoreScope } from '../../../hooks/useStoreScope';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   createMovement,
@@ -49,6 +50,8 @@ type FormMovementType = 'TRANSFER' | 'ADJUST_IN' | 'ADJUST_OUT';
 const TYPE_LABELS: Record<string, string> = {
   TRANSFER: 'Transferencia',
   ADJUST: 'Ajuste',
+  IN: 'Entrada',
+  OUT: 'Salida',
   SALE: 'Venta',
   PURCHASE: 'Compra',
 };
@@ -56,6 +59,8 @@ const TYPE_LABELS: Record<string, string> = {
 const TYPE_COLORS: Record<string, string> = {
   TRANSFER: 'blue',
   ADJUST: 'yellow',
+  IN: 'teal',
+  OUT: 'red',
   SALE: 'red',
   PURCHASE: 'teal',
 };
@@ -133,6 +138,15 @@ function StockMovements() {
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
+  // Tienda del alcance: la del token o la que elija un jefe de área o superior.
+  const {
+    options: storeOptions,
+    storeId,
+    setStoreId,
+    storeIdNumber,
+    loading: storeLoading,
+  } = useStoreScope();
+
   const [movements, setMovements] = useState<StockMovementItem[]>([]);
   const [variants, setVariants] = useState<VariantOption[]>([]);
   const [cubicles, setCubicles] = useState<CubicleOption[]>([]);
@@ -146,12 +160,15 @@ function StockMovements() {
 
   // Trae los movimientos, las variantes y los cubículos disponibles.
   const loadData = useCallback(async () => {
+    if (storeIdNumber === undefined) {
+      return;
+    }
     try {
       setError(null);
       const [movementPage, stockPage, racks] = await Promise.all([
-        listMovements({ page: 1, pageSize: 100 }),
-        listStock({ page: 1, pageSize: 100 }),
-        listRacks(),
+        listMovements({ page: 1, pageSize: 100, storeId: storeIdNumber }),
+        listStock({ page: 1, pageSize: 100, storeId: storeIdNumber }),
+        listRacks(storeIdNumber),
       ]);
       setMovements(movementPage.items);
       setVariants(
@@ -181,7 +198,7 @@ function StockMovements() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [storeIdNumber]);
 
   useEffect(() => {
     void loadData();
@@ -270,8 +287,18 @@ function StockMovements() {
     }
   };
 
-  if (loading) {
+  if (loading || storeLoading) {
     return <PageSkeleton variant="list" />;
+  }
+
+  if (!storeId) {
+    return (
+      <section className="movementsPage">
+        <Alert color="orange" icon={<IconAlertCircle size={16} />}>
+          Tu cuenta no tiene una tienda disponible para consultar los movimientos.
+        </Alert>
+      </section>
+    );
   }
 
   return (
@@ -309,6 +336,17 @@ function StockMovements() {
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
+          {storeOptions.length > 1 && (
+            <Select
+              data={storeOptions}
+              value={storeId}
+              onChange={(value) => setStoreId(value ?? '')}
+              allowDeselect={false}
+              w={230}
+              searchable
+              aria-label="Tienda"
+            />
+          )}
           <Select
             data={typeOptions}
             value={typeFilter}

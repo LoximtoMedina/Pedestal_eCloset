@@ -22,6 +22,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { IconAdjustments, IconAlertCircle, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useStoreScope } from '../../../hooks/useStoreScope';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   assignStock,
@@ -69,6 +70,15 @@ function Stock() {
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
+  // Tienda del alcance: la del token o la que elija un jefe de área o superior.
+  const {
+    options: storeOptions,
+    storeId,
+    setStoreId,
+    storeIdNumber,
+    loading: storeLoading,
+  } = useStoreScope();
+
   const [rows, setRows] = useState<StockItem[]>([]);
   const [cubicles, setCubicles] = useState<
     { cubicle: CubicleItem; rackNumber: string }[]
@@ -86,11 +96,14 @@ function Stock() {
 
   // Trae el stock por variante y los cubículos donde se puede ubicar.
   const loadData = useCallback(async () => {
+    if (storeIdNumber === undefined) {
+      return;
+    }
     try {
       setError(null);
       const [stockPage, racks] = await Promise.all([
-        listStock({ page: 1, pageSize: 100 }),
-        listRacks(),
+        listStock({ page: 1, pageSize: 100, storeId: storeIdNumber }),
+        listRacks(storeIdNumber),
       ]);
       setRows(stockPage.items);
       setCubicles(
@@ -105,7 +118,7 @@ function Stock() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [storeIdNumber]);
 
   useEffect(() => {
     void loadData();
@@ -188,8 +201,18 @@ function Stock() {
     }
   };
 
-  if (loading) {
+  if (loading || storeLoading) {
     return <PageSkeleton variant="list" />;
+  }
+
+  if (!storeId) {
+    return (
+      <section className="stockPage">
+        <Alert color="orange" icon={<IconAlertCircle size={16} />}>
+          Tu cuenta no tiene una tienda disponible para consultar el stock.
+        </Alert>
+      </section>
+    );
   }
 
   return (
@@ -259,6 +282,17 @@ function Stock() {
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
+          {storeOptions.length > 1 && (
+            <Select
+              data={storeOptions}
+              value={storeId}
+              onChange={(value) => setStoreId(value ?? '')}
+              allowDeselect={false}
+              w={230}
+              searchable
+              aria-label="Tienda"
+            />
+          )}
           <Select
             data={STATUS_FILTER_OPTIONS}
             value={statusFilter}
