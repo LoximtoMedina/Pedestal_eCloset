@@ -279,15 +279,13 @@ public sealed class ShopService
 
         if (detail is null)
         {
-            detail = new CartDetail
+            _db.CartDetails.Add(new CartDetail
             {
                 CartId = cart.Id,
                 ClotheVariantId = dto.ClotheVariantId,
                 Quantity = dto.Quantity,
                 AddedDate = DateTime.UtcNow
-            };
-
-            _db.CartDetails.Add(detail);
+            });
         }
         else
         {
@@ -296,12 +294,6 @@ public sealed class ShopService
 
         cart.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
-
-        // la línea recién agregada no trae sus navegaciones cargadas y MapCart las usa
-        await _db.Entry(detail).Reference(d => d.ClotheVariant).LoadAsync(ct);
-        await _db.Entry(detail.ClotheVariant).Reference(v => v.Clothe).LoadAsync(ct);
-        await _db.Entry(detail.ClotheVariant).Reference(v => v.Size).LoadAsync(ct);
-        await _db.Entry(detail.ClotheVariant).Reference(v => v.Color).LoadAsync(ct);
 
         return ServiceResult<CartDto>.Ok(await MapCartAsync(cart, ct));
     }
