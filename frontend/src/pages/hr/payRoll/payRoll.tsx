@@ -1,14 +1,14 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE NÓMINA
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Select,
   Stack,
@@ -18,135 +18,169 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconCash, IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import { IconAlertCircle, IconCash, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { listStores } from '../../../services/adminService';
+import {
+  generatePayroll,
+  listPayroll,
+  payPayroll,
+  type PayrollItem,
+} from '../../../services/hrService';
 import './payRoll.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LA NÓMINA
+   2. TIPOS Y AYUDANTES DE LA NÓMINA
    ========================================================================== */
 
-// Situación del pago de un periodo.
-type PayRollStatus = 'Pagada' | 'Pendiente' | 'En revisión';
-
-// Corte de nómina con sus percepciones y deducciones.
-interface PayRollRow {
-  id: string;
-  period: string;
-  employees: number;
-  gross: number;
-  deductions: number;
-  paidAt: string;
-  status: PayRollStatus;
+// Borrador para generar la planilla de un período.
+interface GenerateDraft {
+  periodStart: string;
+  periodEnd: string;
+  storeId: string;
 }
 
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Situaciones posibles del pago.
-const STATUS_OPTIONS: PayRollStatus[] = ['Pagada', 'Pendiente', 'En revisión'];
-
-// Color de la píldora según la situación del pago.
-const STATUS_COLORS: Record<PayRollStatus, string> = {
-  Pagada: 'teal',
-  Pendiente: 'yellow',
-  'En revisión': 'blue',
-};
+// Opciones del filtro de estado del pago.
+const STATUS_FILTER_OPTIONS = ['Todos', 'Pagadas', 'Pendientes'];
 
 // Formatea el monto con separador de miles.
-const formatMoney = (value: number) => `$${value.toLocaleString('es-MX')}`;
+const formatMoney = (value: number) =>
+  `$${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
 
-// Calcula el neto a partir de las percepciones y deducciones.
-const getNet = (row: PayRollRow) => row.gross - row.deductions;
+// El backend devuelve las fechas en ISO; la tabla solo muestra el día.
+const formatDate = (value: string | null) => (value ? value.slice(0, 10) : '—');
 
-// Cortes de nómina de ejemplo mientras no existe la API de recursos humanos.
-const initialPayRolls: PayRollRow[] = [
-  { id: 'pr-1', period: 'Segunda quincena · Noviembre 2025', employees: 42, gross: 684000, deductions: 132480, paidAt: '2025-11-30', status: 'Pendiente' },
-  { id: 'pr-2', period: 'Primera quincena · Noviembre 2025', employees: 42, gross: 684000, deductions: 132480, paidAt: '2025-11-15', status: 'Pagada' },
-  { id: 'pr-3', period: 'Segunda quincena · Octubre 2025', employees: 41, gross: 668400, deductions: 129310, paidAt: '2025-10-31', status: 'Pagada' },
-  { id: 'pr-4', period: 'Primera quincena · Octubre 2025', employees: 41, gross: 668400, deductions: 129310, paidAt: '2025-10-15', status: 'Pagada' },
-  { id: 'pr-5', period: 'Segunda quincena · Diciembre 2025', employees: 42, gross: 726000, deductions: 140520, paidAt: '2025-12-31', status: 'En revisión' },
-  { id: 'pr-6', period: 'Aguinaldo 2025', employees: 42, gross: 412000, deductions: 0, paidAt: '2025-12-20', status: 'En revisión' },
-];
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
-
-// Periodo vacío que precarga el formulario de alta.
-const emptyPayRoll: PayRollRow = {
-  id: '',
-  period: '',
-  employees: 0,
-  gross: 0,
-  deductions: 0,
-  paidAt: '',
-  status: 'Pendiente',
-};
+// Neto de una fila (el backend lo calcula, pero puede venir nulo).
+const getNet = (row: PayrollItem) => row.netAmount ?? row.grossAmount - row.deductions;
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function PayRoll() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<PayRollRow[]>(initialPayRolls);
+  const [rows, setRows] = useState<PayrollItem[]>([]);
+  const [stores, setStores] = useState<{ value: string; label: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<PayRollRow>(emptyPayRoll);
+  const [draft, setDraft] = useState<GenerateDraft>({
+    periodStart: '',
+    periodEnd: '',
+    storeId: '',
+  });
 
-  // Cortes que cumplen la búsqueda y el filtro de estado.
+  // Trae las planillas registradas y las tiendas para el filtro.
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [payrollPage, storePage] = await Promise.all([
+        listPayroll({ page: 1, pageSize: 100 }),
+        listStores({ page: 1, pageSize: 100 }).catch(() => null),
+      ]);
+      setRows(payrollPage.items);
+      setStores(
+        (storePage?.items ?? [])
+          .filter((store) => store.active)
+          .map((store) => ({ value: String(store.id), label: store.name }))
+      );
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudo cargar la planilla.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Planillas que cumplen la búsqueda y el filtro de estado.
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
-      const matchesTerm = term.length === 0 || row.period.toLowerCase().includes(term);
-      const matchesStatus = statusFilter === 'Todos' || row.status === statusFilter;
+      const matchesTerm =
+        term.length === 0 ||
+        row.employeeName.toLowerCase().includes(term) ||
+        row.storeName.toLowerCase().includes(term) ||
+        row.periodStart.includes(term);
+      const matchesStatus =
+        statusFilter === 'Todos' ||
+        (statusFilter === 'Pagadas' ? row.paidDate !== null : row.paidDate === null);
       return matchesTerm && matchesStatus;
     });
   }, [rows, search, statusFilter]);
 
   // Indicadores de la parte superior.
-  const pendingRows = rows.filter((row) => row.status !== 'Pagada');
-  const pendingTotal = pendingRows.reduce((sum, row) => sum + getNet(row), 0);
-  const paidTotal = rows
-    .filter((row) => row.status === 'Pagada')
+  const pendingTotal = rows
+    .filter((row) => row.paidDate === null)
     .reduce((sum, row) => sum + getNet(row), 0);
-  const lastPaid = rows.find((row) => row.status === 'Pagada');
+  const paidTotal = rows
+    .filter((row) => row.paidDate !== null)
+    .reduce((sum, row) => sum + getNet(row), 0);
+  const lastPaid = rows
+    .filter((row) => row.paidDate !== null)
+    .map((row) => row.paidDate as string)
+    .sort()
+    .at(-1);
 
-  // Abre el formulario vacío para registrar un corte.
+  // Abre el formulario para generar la planilla del período.
   const handleCreate = () => {
-    setDraft(emptyPayRoll);
+    const today = new Date().toISOString().slice(0, 10);
+    setDraft({ periodStart: today, periodEnd: today, storeId: '' });
     openForm();
   };
 
-  // Abre el formulario con los datos del corte seleccionado.
-  const handleEdit = (row: PayRollRow) => {
-    setDraft({ ...row });
-    openForm();
+  // Genera la planilla para las asignaciones vigentes del período.
+  const handleGenerate = async () => {
+    if (!draft.periodStart || !draft.periodEnd || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await generatePayroll({
+        periodStart: draft.periodStart,
+        periodEnd: draft.periodEnd,
+        storeId: draft.storeId ? Number(draft.storeId) : null,
+      });
+      closeForm();
+      await loadData();
+    } catch (generateError) {
+      setError(
+        generateError instanceof Error
+          ? generateError.message
+          : 'No se pudo generar la planilla.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega un corte nuevo.
-  const handleSave = () => {
-    if (!draft.period.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
-      }
-      return [{ ...draft, id: `pr-${Date.now()}` }, ...current];
-    });
-    closeForm();
+  // Marca una planilla como pagada con la fecha de hoy.
+  const handlePay = async (row: PayrollItem) => {
+    setError(null);
+    try {
+      await payPayroll(row.id, new Date().toISOString().slice(0, 10));
+      await loadData();
+    } catch (payError) {
+      setError(
+        payError instanceof Error ? payError.message : 'No se pudo marcar como pagada.'
+      );
+    }
   };
 
-  // Quita el corte de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
-  };
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="payRollPage">
@@ -158,19 +192,25 @@ function PayRoll() {
           </Text>
           <Title order={3}>Nómina</Title>
           <Text size="sm" c="dimmed">
-            Cortes de pago con percepciones, deducciones y neto por periodo.
+            Planilla por empleado y período con percepciones, deducciones y neto.
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
-          Nuevo corte
+          Generar planilla
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="payRollStats">
         <Paper className="payRollStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Cortes registrados
+            Planillas registradas
           </Text>
           <Text fw={700} size="lg">
             {rows.length}
@@ -186,7 +226,7 @@ function PayRoll() {
         </Paper>
         <Paper className="payRollStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Pagado este ciclo
+            Pagado
           </Text>
           <Text fw={700} size="lg" c="teal">
             {formatMoney(paidTotal)}
@@ -197,7 +237,7 @@ function PayRoll() {
             Último pago
           </Text>
           <Text fw={700} size="lg">
-            {lastPaid ? lastPaid.paidAt : '—'}
+            {formatDate(lastPaid ?? null)}
           </Text>
         </Paper>
       </div>
@@ -207,18 +247,18 @@ function PayRoll() {
         <Group className="payRollFilters" gap="sm">
           <TextInput
             className="payRollSearch"
-            placeholder="Buscar por periodo"
+            placeholder="Buscar por empleado, tienda o período"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todos', ...STATUS_OPTIONS]}
+            data={STATUS_FILTER_OPTIONS}
             value={statusFilter}
             onChange={(value) => setStatusFilter(value ?? 'Todos')}
             allowDeselect={false}
             w={180}
-            aria-label="Filtrar por estado"
+            aria-label="Filtrar por estado de pago"
           />
           <Text size="xs" c="dimmed">
             {filteredRows.length} de {rows.length}
@@ -229,13 +269,13 @@ function PayRoll() {
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Periodo</Table.Th>
-                <Table.Th>Empleados</Table.Th>
-                <Table.Th>Percepciones</Table.Th>
+                <Table.Th>Empleado</Table.Th>
+                <Table.Th>Tienda</Table.Th>
+                <Table.Th>Período</Table.Th>
+                <Table.Th>Bruto</Table.Th>
                 <Table.Th>Deducciones</Table.Th>
                 <Table.Th>Neto</Table.Th>
-                <Table.Th>Fecha de pago</Table.Th>
-                <Table.Th>Estado</Table.Th>
+                <Table.Th>Pago</Table.Th>
                 <Table.Th />
               </Table.Tr>
             </Table.Thead>
@@ -244,44 +284,37 @@ function PayRoll() {
                 <Table.Tr key={row.id}>
                   <Table.Td>
                     <Text size="sm" fw={500}>
-                      {row.period}
+                      {row.employeeName}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{row.employees}</Table.Td>
-                  <Table.Td>{formatMoney(row.gross)}</Table.Td>
+                  <Table.Td>{row.storeName}</Table.Td>
                   <Table.Td>
-                    <Text size="sm" c="red">
-                      −{formatMoney(row.deductions)}
+                    <Text size="sm">
+                      {formatDate(row.periodStart)} → {formatDate(row.periodEnd)}
                     </Text>
                   </Table.Td>
+                  <Table.Td>{formatMoney(row.grossAmount)}</Table.Td>
+                  <Table.Td>{formatMoney(row.deductions)}</Table.Td>
                   <Table.Td>
                     <Text size="sm" fw={600}>
                       {formatMoney(getNet(row))}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{row.paidAt || '—'}</Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color={STATUS_COLORS[row.status]}>
-                      {row.status}
+                    <Badge variant="light" color={row.paidDate ? 'teal' : 'yellow'}>
+                      {row.paidDate ? `Pagada ${formatDate(row.paidDate)}` : 'Pendiente'}
                     </Badge>
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
                       <ActionIcon
                         variant="subtle"
-                        color="gray"
-                        aria-label={`Editar corte ${row.period}`}
-                        onClick={() => handleEdit(row)}
+                        color="teal"
+                        aria-label={`Marcar como pagada la planilla de ${row.employeeName}`}
+                        onClick={() => void handlePay(row)}
+                        disabled={row.paidDate !== null}
                       >
-                        <IconPencil size={16} />
-                      </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Eliminar corte ${row.period}`}
-                        onClick={() => handleDelete(row.id)}
-                      >
-                        <IconTrash size={16} />
+                        <IconCash size={16} />
                       </ActionIcon>
                     </Group>
                   </Table.Td>
@@ -291,7 +324,7 @@ function PayRoll() {
                 <Table.Tr>
                   <Table.Td colSpan={8}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
-                      No hay cortes con esos filtros.
+                      No hay planillas con esos filtros.
                     </Text>
                   </Table.Td>
                 </Table.Tr>
@@ -301,85 +334,46 @@ function PayRoll() {
         </div>
       </Paper>
 
-      {/* Formulario de alta y edición del corte */}
-      <Modal
-        opened={formOpened}
-        onClose={closeForm}
-        title={draft.id ? 'Editar corte' : 'Nuevo corte de nómina'}
-        centered
-      >
+      {/* Formulario para generar la planilla */}
+      <Modal opened={formOpened} onClose={closeForm} title="Generar planilla" centered>
         <Stack gap="sm">
           <TextInput
-            label="Periodo"
-            placeholder="Ej. Primera quincena · Diciembre 2025"
-            leftSection={<IconCash size={16} />}
-            value={draft.period}
+            type="date"
+            label="Inicio del período"
+            value={draft.periodStart}
             onChange={(event) =>
-              setDraft((current) => ({ ...current, period: event.currentTarget.value }))
+              setDraft((current) => ({ ...current, periodStart: event.currentTarget.value }))
             }
+            required
           />
-          <Group grow>
-            <NumberInput
-              label="Empleados"
-              min={0}
-              value={draft.employees}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, employees: toNumber(value) }))
-              }
-            />
-            <TextInput
-              type="date"
-              label="Fecha de pago"
-              value={draft.paidAt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, paidAt: event.currentTarget.value }))
-              }
-            />
-          </Group>
-          <Group grow>
-            <NumberInput
-              label="Percepciones"
-              min={0}
-              value={draft.gross}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, gross: toNumber(value) }))
-              }
-            />
-            <NumberInput
-              label="Deducciones"
-              min={0}
-              value={draft.deductions}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, deductions: toNumber(value) }))
-              }
-            />
-          </Group>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              Neto a pagar
-            </Text>
-            <Text size="sm" fw={700}>
-              {formatMoney(getNet(draft))}
-            </Text>
-          </Group>
-          <Select
-            label="Estado"
-            data={STATUS_OPTIONS}
-            value={draft.status}
-            onChange={(value) =>
-              setDraft((current) => ({
-                ...current,
-                status: (value as PayRollStatus) ?? 'Pendiente',
-              }))
+          <TextInput
+            type="date"
+            label="Fin del período"
+            value={draft.periodEnd}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, periodEnd: event.currentTarget.value }))
             }
-            allowDeselect={false}
+            required
+          />
+          <Select
+            label="Tienda"
+            description="Si la dejas vacía se usa la tienda de tu sesión"
+            data={stores}
+            value={draft.storeId || null}
+            onChange={(value) => setDraft((current) => ({ ...current, storeId: value ?? '' }))}
+            searchable
+            clearable
           />
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.period.trim()}>
-              Guardar
+            <Button
+              onClick={() => void handleGenerate()}
+              loading={saving}
+              disabled={!draft.periodStart || !draft.periodEnd}
+            >
+              Generar
             </Button>
           </Group>
         </Stack>
