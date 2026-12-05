@@ -263,6 +263,25 @@
     color: var(--muted);
 }
 
+/* confirmación del carrito o error del backend */
+.detail-status--ok {
+    color: #3b4a2c;
+    font-weight: 500;
+}
+
+.detail-status--error {
+    color: var(--error-text);
+    font-weight: 500;
+}
+
+:root[data-mantine-color-scheme='dark'] .detail-status--ok {
+    color: hsl(95, 45%, 78%);
+}
+
+:root[data-mantine-color-scheme='dark'] .detail-status--error {
+    color: hsl(0, 70%, 82%);
+}
+
 /* ===================================
    BENEFICIOS Y AYUDA
 =================================== */

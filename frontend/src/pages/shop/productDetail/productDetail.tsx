@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Modal } from "@mantine/core";
 import {
@@ -15,14 +15,17 @@ import {
   IconTruckDelivery,
   IconZoomIn,
 } from "@tabler/icons-react";
-import ProductCard from "../../../components/ProductCard/ProductCard";
+import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
+import { useAuth } from "../../../hooks/authHook";
+import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
 import {
-  getProductDetail,
-  getRelatedProducts,
-  toCartItem,
-  type ProductDetailData,
-} from "../../../data/productos";
+  getCatalog,
+  getClothe,
+  type ClotheDetail,
+  type ClotheListItem,
+  type Variant,
+} from "../../../services/shopService";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./productDetail.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
@@ -73,7 +76,7 @@ const BENEFITS = [
   └────┴──────────────────────┘
 */
 function Gallery({ images, name }: { images: string[]; name: string }) {
-  // si el producto todavía no tiene fotos, se muestran cuatro espacios vacíos
+  // si la prenda todavía no tiene fotos, se muestran cuatro espacios vacíos
   const photos: (string | null)[] = images.length > 0 ? images : [null, null, null, null];
 
   const [current, setCurrent] = useState(0);
@@ -162,180 +165,274 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   );
 }
 
-/** Cinco estrellas que se rellenan en proporción al valor (4.8 pinta casi 5). */
-function StarRating({ value, size = 16 }: { value: number; size?: number }) {
-  return (
-    <span
-      className="star-rating"
-      role="img"
-      aria-label={`${value} de 5 estrellas`}
-      style={{ fontSize: size }}
-    >
-      {[0, 1, 2, 3, 4].map((index) => {
-        // cuánto se rellena esta estrella: 1 = llena, 0.5 = media, 0 = vacía
-        const fill = Math.max(0, Math.min(1, value - index)) * 100;
-
-        return (
-          <span
-            key={index}
-            className="star-rating__star"
-            style={{ "--relleno": `${fill}%` } as CSSProperties}
-          />
-        );
-      })}
-    </span>
-  );
-}
+/** Convierte la prenda del listado en la tarjeta de "relacionados". */
+const toCardProduct = (item: ClotheListItem): Product => ({
+  id: item.id,
+  name: item.name,
+  price: item.priceFrom,
+  category: item.clotheType,
+  colors: [],
+  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
+});
 
 /* ===================================
    CONTENIDO DEL PRODUCTO
    (se vuelve a crear desde cero cuando cambia el producto, por el `key` de abajo)
 =================================== */
 
-function ProductDetailView({ product }: { product: ProductDetailData }) {
+function ProductDetailView({ product }: { product: ClotheDetail }) {
   const navigate = useNavigate();
-  const { addItem } = useCart();
+  const { addVariant } = useCart();
+  const { isAuthenticated } = useAuth();
 
-  const sizes = product.sizes ?? ["Única"];
-  const colorNames = product.colorNames ?? product.colors.map(() => "Único");
+  // enlace al carrito en el header, igual que en el catálogo
+  useShopHeaderItems();
 
-  /* ---------- disponibilidad: una combinación talla+color puede estar agotada ---------- */
-  const isSoldOut = (size: string, color: string) =>
-    product.soldOut.includes(`${size}|${color}`);
-
-  const firstAvailableSize = (color: string) =>
-    sizes.find((size) => !isSoldOut(size, color));
-
-  const isColorAvailable = (color: string) =>
-    sizes.some((size) => !isSoldOut(size, color));
-
-  /* ---------- selección del cliente ---------- */
-  const [colorIndex, setColorIndex] = useState(
-    Math.max(0, colorNames.findIndex(isColorAvailable)),
+  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
+  const images = useMemo(
+    () => (product.imageUrl && /^https?:\/\//i.test(product.imageUrl) ? [product.imageUrl] : []),
+    [product.imageUrl]
   );
-  const colorName = colorNames[colorIndex];
 
-  const [selectedSize, setSelectedSize] = useState(
-    firstAvailableSize(colorName) ?? sizes[0],
-  );
+  /* ---------- colores y tallas reales de las variantes ---------- */
+  const colors = useMemo(() => {
+    const map = new Map<number, { id: number; name: string; hex: string }>();
+
+    product.variants.forEach((variant) => {
+      if (!map.has(variant.colorId)) {
+        map.set(variant.colorId, {
+          id: variant.colorId,
+          name: variant.colorName,
+          hex: variant.hexCode ?? "#cfc8bf",
+        });
+      }
+    });
+
+    return [...map.values()];
+  }, [product.variants]);
+
+  const sizes = useMemo(() => {
+    const map = new Map<number, string>();
+
+    product.variants.forEach((variant) => {
+      if (!map.has(variant.sizeId)) map.set(variant.sizeId, variant.sizeName);
+    });
+
+    return [...map.entries()].map(([id, name]) => ({ id, name }));
+  }, [product.variants]);
+
+  const findVariant = (sizeId: number, colorId: number): Variant | undefined =>
+    product.variants.find((variant) => variant.sizeId === sizeId && variant.colorId === colorId);
+
+  const isAvailable = (variant: Variant | undefined) => variant !== undefined && variant.available > 0;
+
+  const isColorAvailable = (colorId: number) =>
+    product.variants.some((variant) => variant.colorId === colorId && variant.available > 0);
+
+  /* ---------- selección inicial: primer color y talla con existencia ---------- */
+  const initialColorId = (colors.find((color) => isColorAvailable(color.id)) ?? colors[0])?.id ?? 0;
+
+  const initialVariant =
+    product.variants.find((variant) => variant.colorId === initialColorId && variant.available > 0) ??
+    product.variants[0];
+
+  const [colorId, setColorId] = useState(initialColorId);
+  const [sizeId, setSizeId] = useState(initialVariant?.sizeId ?? 0);
   const [quantity, setQuantity] = useState(1);
-  const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // mensaje bajo los botones: agregado, error del backend o agotado
+  const [status, setStatus] = useState<{ kind: "ok" | "error" | "muted"; text: string } | null>(null);
 
-  const outOfStock = isSoldOut(selectedSize, colorName);
+  const selectedColor = colors.find((color) => color.id === colorId);
+  const variant = findVariant(sizeId, colorId);
+  const outOfStock = !isAvailable(variant);
+  const price = variant?.price ?? product.priceFrom;
+  const maxQuantity = Math.min(MAX_QUANTITY, variant?.available ?? 0);
 
   // cada vez que se abre un producto, la página arranca desde arriba
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  // si la talla elegida se agota en el color nuevo, pasa a la primera disponible
-  const selectColor = (index: number) => {
-    const name = colorNames[index];
-    setColorIndex(index);
-    if (isSoldOut(selectedSize, name)) {
-      setSelectedSize(firstAvailableSize(name) ?? selectedSize);
+  // si la talla elegida no existe en el color nuevo, pasa a la primera con existencia
+  const selectColor = (nextColorId: number) => {
+    setColorId(nextColorId);
+    setStatus(null);
+
+    const currentInNewColor = findVariant(sizeId, nextColorId);
+    if (currentInNewColor && currentInNewColor.available > 0) {
+      setQuantity(1);
+      return;
+    }
+
+    const nextVariant = product.variants.find(
+      (item) => item.colorId === nextColorId && item.available > 0
+    );
+    if (nextVariant) {
+      setSizeId(nextVariant.sizeId);
+      setQuantity(1);
     }
   };
 
-  /* ---------- carrito ---------- */
-  const buildItem = () => ({
-    productId: product.id,
-    name: product.name,
-    price: product.price,
-    image: product.images[0],
-    size: selectedSize,
-    color: colorName,
-    quantity,
-  });
+  /* ---------- productos relacionados (misma categoría, sin datos inventados) ---------- */
+  const [related, setRelated] = useState<ClotheListItem[]>([]);
 
-  const addToCart = () => {
-    addItem(buildItem());
-    setAdded(true);
-    window.setTimeout(() => setAdded(false), 1800);
+  useEffect(() => {
+    let cancelled = false;
+
+    getCatalog({ clotheTypeId: product.clotheTypeId, pageSize: 8 })
+      .then((result) => {
+        if (cancelled) return;
+        setRelated(result.items.filter((item) => item.id !== product.id).slice(0, 4));
+      })
+      .catch(() => {
+        // si falla, la sección simplemente no aparece
+        if (!cancelled) setRelated([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [product.id, product.clotheTypeId]);
+
+  /* ---------- carrito ---------- */
+  const addToCart = async (): Promise<boolean> => {
+    // el carrito es del cliente: sin sesión se pide iniciar y se vuelve aquí
+    if (!isAuthenticated) {
+      navigate("/login", { state: { redirectTo: `${DETAIL_ROUTE}/${product.id}` } });
+      return false;
+    }
+
+    if (!variant) {
+      setStatus({ kind: "error", text: "Esta combinación no está disponible." });
+      return false;
+    }
+
+    setAdding(true);
+
+    try {
+      await addVariant(variant.id, quantity);
+      setStatus({ kind: "ok", text: "Agregado al carrito ✓" });
+      return true;
+    } catch (error: unknown) {
+      setStatus({
+        kind: "error",
+        text: error instanceof Error ? error.message : "No se pudo agregar al carrito.",
+      });
+      return false;
+    } finally {
+      setAdding(false);
+    }
   };
 
-  const buyNow = () => {
-    addItem(buildItem());
-    navigate("/shop/cart/checkout");
+  const buyNow = async () => {
+    if (await addToCart()) navigate("/shop/cart/checkout");
+  };
+
+  // agregar desde una tarjeta de "relacionados": misma regla que el catálogo
+  const addFromCard = async (cardProduct: Product) => {
+    if (!isAuthenticated) {
+      navigate("/login", { state: { redirectTo: `${DETAIL_ROUTE}/${cardProduct.id}` } });
+      return;
+    }
+
+    try {
+      const detail = await getClothe(cardProduct.id);
+      const firstAvailable = detail.variants.find((item) => item.available > 0);
+
+      if (!firstAvailable) {
+        setStatus({ kind: "error", text: `${detail.name} no tiene tallas con existencia.` });
+        return;
+      }
+
+      await addVariant(firstAvailable.id, 1);
+      setStatus({
+        kind: "ok",
+        text: `Agregado: ${detail.name} (${firstAvailable.sizeName} · ${firstAvailable.colorName}).`,
+      });
+    } catch (error: unknown) {
+      setStatus({
+        kind: "error",
+        text: error instanceof Error ? error.message : "No se pudo agregar al carrito.",
+      });
+    }
   };
 
   // lleva al cliente a la sección "Contáctanos" del home
   const goToContact = () => navigate("/#contact");
-
-  const relatedProducts = getRelatedProducts(product.id, 4);
 
   return (
     <main className="detail-page">
       <div className="detail-container">
         <section className="detail-layout">
           {/* ---------- columna izquierda: galería de fotos ---------- */}
-          <Gallery images={product.images} name={product.name} />
+          <Gallery images={images} name={product.name} />
 
           {/* ---------- columna central: ficha y compra ---------- */}
           <div className="detail-info">
-            {product.tag && (
-              <span className="detail-badge">{product.tag.toUpperCase()}</span>
-            )}
+            {product.brand && <span className="detail-badge">{product.brand.toUpperCase()}</span>}
 
             <h1>{product.name}</h1>
-            <p className="detail-price">{formatPrice(product.price)}</p>
+            <p className="detail-price">{formatPrice(price)}</p>
 
-            {/* calificación promedio */}
-            <div className="detail-rating">
-              <StarRating value={product.rating} />
-              <span>
-                <strong>{product.rating.toFixed(1)}</strong> ({product.reviewCount}{" "}
-                reseñas)
-              </span>
-            </div>
-
-            <p className="detail-summary">{product.shortDescription}</p>
+            {/* categoría y sku de la variante elegida */}
+            <p className="detail-summary">
+              {product.clotheType}
+              {variant ? ` · ${variant.sizeName} · ${selectedColor?.name ?? ""}` : ""}
+            </p>
 
             {/* COLOR */}
-            <div className="detail-option">
-              <p className="detail-label">
-                Color: <span>{colorName}</span>
-              </p>
-              <div className="detail-colors">
-                {product.colors.map((hex, index) => {
-                  const name = colorNames[index];
-                  const available = isColorAvailable(name);
+            {colors.length > 0 && (
+              <div className="detail-option">
+                <p className="detail-label">
+                  Color: <span>{selectedColor?.name}</span>
+                </p>
+                <div className="detail-colors">
+                  {colors.map((color) => {
+                    const available = isColorAvailable(color.id);
 
-                  return (
-                    <button
-                      type="button"
-                      key={hex}
-                      className={`detail-swatch ${index === colorIndex ? "is-selected" : ""}`}
-                      style={{ background: hex }}
-                      aria-label={available ? name : `${name} (agotado)`}
-                      aria-pressed={index === colorIndex}
-                      title={name}
-                      disabled={!available}
-                      onClick={() => selectColor(index)}
-                    />
-                  );
-                })}
+                    return (
+                      <button
+                        type="button"
+                        key={color.id}
+                        className={`detail-swatch ${color.id === colorId ? "is-selected" : ""}`}
+                        style={{ background: color.hex }}
+                        aria-label={available ? color.name : `${color.name} (agotado)`}
+                        aria-pressed={color.id === colorId}
+                        title={color.name}
+                        disabled={!available}
+                        onClick={() => selectColor(color.id)}
+                      />
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* TALLA */}
-            <div className="detail-option">
-              <p className="detail-label">Talla:</p>
-              <div className="detail-sizes">
-                {sizes.map((size) => (
-                  <button
-                    type="button"
-                    key={size}
-                    className={size === selectedSize ? "is-selected" : ""}
-                    aria-pressed={size === selectedSize}
-                    disabled={isSoldOut(size, colorName)}
-                    onClick={() => setSelectedSize(size)}
-                  >
-                    {size}
-                  </button>
-                ))}
+            {sizes.length > 0 && (
+              <div className="detail-option">
+                <p className="detail-label">Talla:</p>
+                <div className="detail-sizes">
+                  {sizes.map((size) => (
+                    <button
+                      type="button"
+                      key={size.id}
+                      className={size.id === sizeId ? "is-selected" : ""}
+                      aria-pressed={size.id === sizeId}
+                      disabled={!isAvailable(findVariant(size.id, colorId))}
+                      onClick={() => {
+                        setSizeId(size.id);
+                        setQuantity(1);
+                        setStatus(null);
+                      }}
+                    >
+                      {size.name}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* CANTIDAD */}
             <div className="detail-option detail-qty-row">
@@ -353,7 +450,7 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
                 <button
                   type="button"
                   aria-label="Aumentar cantidad"
-                  disabled={quantity >= MAX_QUANTITY}
+                  disabled={quantity >= Math.max(maxQuantity, 1)}
                   onClick={() => setQuantity(quantity + 1)}
                 >
                   <IconPlus size={16} stroke={2} />
@@ -366,29 +463,30 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
               <button
                 type="button"
                 className="detail-btn detail-btn--primary"
-                disabled={outOfStock}
-                onClick={addToCart}
+                disabled={outOfStock || adding}
+                onClick={() => void addToCart()}
               >
                 <IconShoppingBag size={20} stroke={1.8} />
-                Agregar al carrito
+                {adding ? "Agregando…" : "Agregar al carrito"}
               </button>
 
               <button
                 type="button"
                 className="detail-btn detail-btn--outline"
-                disabled={outOfStock}
-                onClick={buyNow}
+                disabled={outOfStock || adding}
+                onClick={() => void buyNow()}
               >
                 Comprar ahora
               </button>
             </div>
 
-            <p className="detail-status" role="status">
+            <p
+              className={`detail-status detail-status--${status?.kind ?? "muted"}`}
+              role="status"
+            >
               {outOfStock
                 ? "Agotado en esta combinación"
-                : added
-                  ? "Agregado al carrito ✓"
-                  : ""}
+                : status?.text ?? (variant ? `${variant.available} unidades disponibles` : "")}
             </p>
           </div>
 
@@ -420,48 +518,44 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
           </aside>
         </section>
 
-        {/* DESCRIPCIÓN */}
-        <section className="detail-description">
-          <h2>Descripción</h2>
-          <p>{product.description}</p>
-
-          {product.features.length > 0 && (
-            <ul>
-              {product.features.map((feature) => (
-                <li key={feature}>{feature}</li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {/* DESCRIPCIÓN (la del backend; si no hay, no se muestra la sección) */}
+        {product.description && (
+          <section className="detail-description">
+            <h2>Descripción</h2>
+            <p>{product.description}</p>
+          </section>
+        )}
 
         {/* RELACIONADOS */}
-        <section className="detail-related">
-          <div className="detail-related__head">
-            <h2>Productos relacionados</h2>
-            <Link to="/shop/catalog">
-              Ver más
-              <IconArrowRight size={16} stroke={1.8} />
-            </Link>
-          </div>
+        {related.length > 0 && (
+          <section className="detail-related">
+            <div className="detail-related__head">
+              <h2>Productos relacionados</h2>
+              <Link to="/shop/catalog">
+                Ver más
+                <IconArrowRight size={16} stroke={1.8} />
+              </Link>
+            </div>
 
-          <div className="detail-related__grid">
-            {relatedProducts.map((item) => (
-              <ProductCard
-                key={item.id}
-                product={item}
-                link={`${DETAIL_ROUTE}/${item.id}`}
-                onAddToCart={(p) => addItem(toCartItem(p))}
-              />
-            ))}
-          </div>
-        </section>
+            <div className="detail-related__grid">
+              {related.map((item) => (
+                <ProductCard
+                  key={item.id}
+                  product={toCardProduct(item)}
+                  link={`${DETAIL_ROUTE}/${item.id}`}
+                  onAddToCart={(cardProduct) => void addFromCard(cardProduct)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );
 }
 
 /* ===================================
-   PÁGINA: busca el producto por el id de la ruta
+   PÁGINA: pide la prenda por el id de la ruta
 =================================== */
 
 function ProductDetailPage() {
@@ -469,10 +563,42 @@ function ProductDetailPage() {
   const isLoading = usePageLoading();
 
   const { id } = useParams();
-  const product = getProductDetail(Number(id));
+  const productId = Number(id);
+
+  // id ya resuelto: mientras no coincida con el de la ruta, se está cargando
+  const [result, setResult] = useState<{
+    id: number;
+    detail: ClotheDetail | null;
+    error: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    getClothe(productId)
+      .then((detail) => {
+        if (!cancelled) setResult({ id: productId, detail, error: null });
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        setResult({
+          id: productId,
+          detail: null,
+          error: caught instanceof Error ? caught.message : "No se pudo cargar el producto.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productId]);
+
+  const loading = result?.id !== productId;
+  const product = result?.id === productId ? result.detail : null;
+  const error = result?.id === productId ? result.error : null;
 
   // mientras carga se muestra el esqueleto
-  if (isLoading) {
+  if (isLoading || loading) {
     return <PageSkeleton variant="detail" />;
   }
 
@@ -482,7 +608,7 @@ function ProductDetailPage() {
       <main className="detail-page">
         <div className="detail-container detail-missing">
           <h1>Producto no encontrado</h1>
-          <p>Es posible que ya no esté disponible.</p>
+          <p>{error ?? "Es posible que ya no esté disponible."}</p>
           <Link to="/shop/catalog">Volver al catálogo</Link>
         </div>
       </main>
