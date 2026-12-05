@@ -1,196 +1,306 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE ESTANTERÍAS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
-  NumberInput,
   Paper,
-  Progress,
   Select,
   Stack,
   Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconBox,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { listStores } from '../../../services/adminService';
+import {
+  createCubicle,
+  createRack,
+  deactivateCubicle,
+  deactivateRack,
+  listRacks,
+  updateRack,
+  type RackItem,
+} from '../../../services/inventoryService';
 import './racks.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LAS ESTANTERÍAS
+   2. TIPOS Y AYUDANTES DE LAS ESTANTERÍAS
    ========================================================================== */
 
-// Estados posibles de una estantería física.
-type RackStatus = 'Activa' | 'Mantenimiento' | 'Inactiva';
-
-// Una estantería dentro de una tienda o bodega.
-interface Rack {
-  id: string;
-  code: string;
-  store: string;
+// Borrador del formulario de alta y edición.
+interface RackDraft {
+  id: number | null;
+  rackNumber: string;
   zone: string;
-  slots: number; // espacios totales
-  occupied: number; // espacios ya usados
-  status: RackStatus;
+  name: string;
+  description: string;
+  storeId: string;
 }
 
-// Datos del formulario, sin el id que se genera al guardar.
-type RackDraft = Omit<Rack, 'id'>;
+// Opción del selector de tienda.
+interface StoreOption {
+  value: string;
+  label: string;
+}
+
+// Opciones del filtro de estado.
+const STATUS_OPTIONS = ['Todas', 'Activas', 'Inactivas'];
 
 /* ==========================================================================
-   3. CATÁLOGOS Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Tiendas y bodegas donde puede estar una estantería.
-const STORE_OPTIONS = [
-  'Tienda Centro',
-  'Tienda Plaza Norte',
-  'Tienda Galerías',
-  'Bodega Central',
-];
-
-// Zonas internas de cada local.
-const ZONE_OPTIONS = ['Piso de venta', 'Bodega', 'Vitrina', 'Probadores'];
-
-// Color de la píldora según el estado.
-const STATUS_COLORS: Record<RackStatus, string> = {
-  Activa: 'teal',
-  Mantenimiento: 'yellow',
-  Inactiva: 'gray',
-};
-
-// Opciones del filtro de estado (incluye "Todas").
-const STATUS_FILTER_OPTIONS = ['Todas', 'Activa', 'Mantenimiento', 'Inactiva'];
-
-// Datos de ejemplo mientras no existe la API de inventario.
-const initialRacks: Rack[] = [
-  { id: 'rack-1', code: 'RK-01', store: 'Tienda Centro', zone: 'Piso de venta', slots: 24, occupied: 21, status: 'Activa' },
-  { id: 'rack-2', code: 'RK-02', store: 'Tienda Centro', zone: 'Bodega', slots: 40, occupied: 34, status: 'Activa' },
-  { id: 'rack-3', code: 'RK-03', store: 'Tienda Plaza Norte', zone: 'Piso de venta', slots: 24, occupied: 12, status: 'Activa' },
-  { id: 'rack-4', code: 'RK-04', store: 'Tienda Plaza Norte', zone: 'Vitrina', slots: 8, occupied: 8, status: 'Activa' },
-  { id: 'rack-5', code: 'RK-05', store: 'Tienda Galerías', zone: 'Piso de venta', slots: 30, occupied: 9, status: 'Mantenimiento' },
-  { id: 'rack-6', code: 'RK-06', store: 'Bodega Central', zone: 'Bodega', slots: 60, occupied: 47, status: 'Activa' },
-  { id: 'rack-07', code: 'RK-07', store: 'Bodega Central', zone: 'Probadores', slots: 6, occupied: 0, status: 'Inactiva' },
-];
-
-// Formulario vacío que se usa al crear una estantería nueva.
-const emptyDraft: RackDraft = {
-  code: '',
-  store: STORE_OPTIONS[0]!,
-  zone: ZONE_OPTIONS[0]!,
-  slots: 20,
-  occupied: 0,
-  status: 'Activa',
-};
-
-/* ==========================================================================
-   4. AYUDANTES DE CÁLCULO
-   ========================================================================== */
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
-
-// Porcentaje de ocupación de una estantería para la barra de progreso.
-const occupancyPercent = (rack: Rack) =>
-  rack.slots > 0 ? Math.min(100, Math.round((rack.occupied / rack.slots) * 100)) : 0;
-
-/* ==========================================================================
-   5. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Racks() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [racks, setRacks] = useState<Rack[]>(initialRacks);
+  const { user } = useAuth();
+  const sessionStoreId = user?.storeId ?? null;
+
+  const [racks, setRacks] = useState<RackItem[]>([]);
+  const [storeOptions, setStoreOptions] = useState<StoreOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [storeFilter, setStoreFilter] = useState('Todas las tiendas');
+  const [zoneFilter, setZoneFilter] = useState('Todas');
   const [statusFilter, setStatusFilter] = useState('Todas');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [editingRack, setEditingRack] = useState<Rack | null>(null);
-  const [draft, setDraft] = useState<RackDraft>(emptyDraft);
+  const [cubiclesOpened, { open: openCubicles, close: closeCubicles }] = useDisclosure(false);
+  const [draft, setDraft] = useState<RackDraft>({
+    id: null,
+    rackNumber: '',
+    zone: '',
+    name: '',
+    description: '',
+    storeId: '',
+  });
+  const [selectedRack, setSelectedRack] = useState<RackItem | null>(null);
+  const [cubicleNumber, setCubicleNumber] = useState('');
+  const [cubicleName, setCubicleName] = useState('');
 
-  // Estanterías que cumplen la búsqueda y los dos filtros activos.
+  // Trae el árbol de estanterías de la tienda (o de todo el alcance del token).
+  const loadRacks = useCallback(async () => {
+    try {
+      setError(null);
+      setRacks(await listRacks());
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudieron cargar las estanterías.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRacks();
+  }, [loadRacks]);
+
+  // Si la sesión no trae tienda (jefes de área o superiores) hay que elegirla.
+  useEffect(() => {
+    if (sessionStoreId !== null) {
+      setStoreOptions([{ value: String(sessionStoreId), label: 'Mi tienda' }]);
+      return;
+    }
+
+    listStores({ page: 1, pageSize: 100 })
+      .then((page) =>
+        setStoreOptions(
+          page.items
+            .filter((store) => store.active)
+            .map((store) => ({ value: String(store.id), label: store.name }))
+        )
+      )
+      .catch(() => setStoreOptions([]));
+  }, [sessionStoreId]);
+
+  // Zonas presentes en los datos, para el filtro.
+  const zoneOptions = useMemo(
+    () => ['Todas', ...new Set(racks.map((rack) => rack.zone).filter(Boolean))],
+    [racks]
+  );
+
+  // Estanterías que cumplen la búsqueda y los filtros activos.
   const filteredRacks = useMemo(() => {
     const term = search.trim().toLowerCase();
     return racks.filter((rack) => {
       const matchesTerm =
         term.length === 0 ||
-        rack.code.toLowerCase().includes(term) ||
-        rack.store.toLowerCase().includes(term) ||
+        rack.rackNumber.toLowerCase().includes(term) ||
+        (rack.name ?? '').toLowerCase().includes(term) ||
         rack.zone.toLowerCase().includes(term);
-      const matchesStore =
-        storeFilter === 'Todas las tiendas' || rack.store === storeFilter;
-      const matchesStatus = statusFilter === 'Todas' || rack.status === statusFilter;
-      return matchesTerm && matchesStore && matchesStatus;
+      const matchesZone = zoneFilter === 'Todas' || rack.zone === zoneFilter;
+      const matchesStatus =
+        statusFilter === 'Todas' ||
+        (statusFilter === 'Activas' ? rack.active : !rack.active);
+      return matchesTerm && matchesZone && matchesStatus;
     });
-  }, [racks, search, storeFilter, statusFilter]);
+  }, [racks, search, zoneFilter, statusFilter]);
 
-  // Totales rápidos que se muestran en el encabezado.
-  const totalSlots = racks.reduce((sum, rack) => sum + rack.slots, 0);
-  const occupiedSlots = racks.reduce((sum, rack) => sum + rack.occupied, 0);
-  const racksInMaintenance = racks.filter((rack) => rack.status === 'Mantenimiento').length;
+  // Totales del encabezado.
+  const totalCubicles = racks.reduce((sum, rack) => sum + rack.cubicles.length, 0);
+  const totalQuantity = racks.reduce(
+    (sum, rack) => sum + rack.cubicles.reduce((inner, cubicle) => inner + cubicle.totalQuantity, 0),
+    0
+  );
+  const inactiveCount = racks.filter((rack) => !rack.active).length;
 
   // Abre el formulario en blanco para crear una estantería.
   const handleOpenCreate = () => {
-    setEditingRack(null);
-    setDraft(emptyDraft);
+    setDraft({
+      id: null,
+      rackNumber: '',
+      zone: '',
+      name: '',
+      description: '',
+      storeId: storeOptions[0]?.value ?? '',
+    });
     openForm();
   };
 
   // Abre el formulario con los datos de la estantería que se va a editar.
-  const handleOpenEdit = (rack: Rack) => {
-    setEditingRack(rack);
+  const handleOpenEdit = (rack: RackItem) => {
     setDraft({
-      code: rack.code,
-      store: rack.store,
+      id: rack.id,
+      rackNumber: rack.rackNumber,
       zone: rack.zone,
-      slots: rack.slots,
-      occupied: rack.occupied,
-      status: rack.status,
+      name: rack.name ?? '',
+      description: rack.description ?? '',
+      storeId: String(rack.storeId),
     });
     openForm();
   };
 
-  // Cierra el formulario y olvida la estantería en edición.
-  const handleCloseForm = () => {
-    closeForm();
-    setEditingRack(null);
+  // Crea o actualiza la estantería contra la API.
+  const handleSave = async () => {
+    if (!draft.rackNumber.trim() || !draft.zone.trim() || !draft.storeId || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        storeId: Number(draft.storeId),
+        rackNumber: draft.rackNumber.trim().toUpperCase(),
+        zone: draft.zone.trim(),
+        name: draft.name.trim() || null,
+        description: draft.description.trim() || null,
+      };
+
+      if (draft.id === null) {
+        await createRack(payload);
+      } else {
+        await updateRack(draft.id, payload);
+      }
+
+      closeForm();
+      await loadRacks();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo guardar la estantería.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Guarda la estantería: actualiza si hay edición, si no agrega una nueva.
-  const handleSave = () => {
-    const cleanDraft: RackDraft = {
-      ...draft,
-      code: draft.code.trim().toUpperCase(),
-      occupied: Math.min(draft.occupied, draft.slots),
-    };
-
-    setRacks((current) =>
-      editingRack
-        ? current.map((rack) =>
-            rack.id === editingRack.id ? { ...cleanDraft, id: rack.id } : rack
-          )
-        : [{ ...cleanDraft, id: `rack-${Date.now()}` }, ...current]
-    );
-    handleCloseForm();
+  // Borrado lógico: se rechaza si la estantería todavía guarda stock.
+  const handleRemove = async (rack: RackItem) => {
+    setError(null);
+    try {
+      await deactivateRack(rack.id);
+      await loadRacks();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'No se pudo desactivar la estantería.'
+      );
+    }
   };
 
-  // Quita una estantería de la lista.
-  const handleRemove = (id: string) => {
-    setRacks((current) => current.filter((rack) => rack.id !== id));
+  // Abre la gestión de cubículos de una estantería.
+  const handleOpenCubicles = (rack: RackItem) => {
+    setSelectedRack(rack);
+    setCubicleNumber('');
+    setCubicleName('');
+    openCubicles();
   };
 
-  const canSave = draft.code.trim().length > 0;
+  // Agrega un cubículo a la estantería seleccionada.
+  const handleAddCubicle = async () => {
+    if (!selectedRack || !cubicleNumber.trim() || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await createCubicle(selectedRack.id, {
+        cubicleNumber: cubicleNumber.trim().toUpperCase(),
+        name: cubicleName.trim() || null,
+        description: null,
+      });
+      setCubicleNumber('');
+      setCubicleName('');
+      await loadRacks();
+      const refreshed = await listRacks();
+      setSelectedRack(
+        refreshed.find((rack) => rack.id === selectedRack.id) ?? selectedRack
+      );
+    } catch (cubicleError) {
+      setError(
+        cubicleError instanceof Error ? cubicleError.message : 'No se pudo crear el cubículo.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Borrado lógico del cubículo.
+  const handleRemoveCubicle = async (cubicleId: number) => {
+    setError(null);
+    try {
+      await deactivateCubicle(cubicleId);
+      await loadRacks();
+      const refreshed = await listRacks();
+      if (selectedRack) {
+        setSelectedRack(
+          refreshed.find((rack) => rack.id === selectedRack.id) ?? selectedRack
+        );
+      }
+    } catch (cubicleError) {
+      setError(
+        cubicleError instanceof Error
+          ? cubicleError.message
+          : 'No se pudo desactivar el cubículo.'
+      );
+    }
+  };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
+
+  const canSave = draft.rackNumber.trim().length > 0 && draft.zone.trim().length > 0 && Boolean(draft.storeId);
 
   return (
     <section className="racksPage">
@@ -202,8 +312,8 @@ function Racks() {
           </Text>
           <Title order={3}>Estanterías</Title>
           <Text size="sm" c="dimmed">
-            {racks.length} estanterías · {occupiedSlots} de {totalSlots} espacios ocupados ·{' '}
-            {racksInMaintenance} en mantenimiento
+            {racks.length} estanterías · {totalCubicles} cubículos · {totalQuantity} prendas
+            almacenadas · {inactiveCount} inactivas
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
@@ -211,26 +321,32 @@ function Racks() {
         </Button>
       </header>
 
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
+
       {/* Tabla con su barra de filtros */}
       <Paper p="md" radius="md" withBorder>
         <Group className="racksFilters" gap="sm">
           <TextInput
             className="racksSearch"
-            placeholder="Buscar por código, tienda o zona"
+            placeholder="Buscar por código, nombre o zona"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todas las tiendas', ...STORE_OPTIONS]}
-            value={storeFilter}
-            onChange={(value) => setStoreFilter(value ?? 'Todas las tiendas')}
+            data={zoneOptions}
+            value={zoneFilter}
+            onChange={(value) => setZoneFilter(value ?? 'Todas')}
             allowDeselect={false}
             w={190}
-            aria-label="Filtrar por tienda"
+            aria-label="Filtrar por zona"
           />
           <Select
-            data={STATUS_FILTER_OPTIONS}
+            data={STATUS_OPTIONS}
             value={statusFilter}
             onChange={(value) => setStatusFilter(value ?? 'Todas')}
             allowDeselect={false}
@@ -247,42 +363,36 @@ function Racks() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Estantería</Table.Th>
-                <Table.Th>Tienda</Table.Th>
-                <Table.Th>Ocupación</Table.Th>
+                <Table.Th>Zona</Table.Th>
+                <Table.Th>Cubículos</Table.Th>
+                <Table.Th>Prendas</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {filteredRacks.map((rack) => {
-                const percent = occupancyPercent(rack);
+                const stored = rack.cubicles.reduce(
+                  (sum, cubicle) => sum + cubicle.totalQuantity,
+                  0
+                );
+
                 return (
                   <Table.Tr key={rack.id}>
                     <Table.Td>
                       <Text className="rackCode" size="sm">
-                        {rack.code}
+                        {rack.rackNumber}
                       </Text>
                       <Text size="xs" c="dimmed">
-                        {rack.zone}
+                        {rack.name || 'Sin nombre'}
                       </Text>
                     </Table.Td>
-                    <Table.Td>{rack.store}</Table.Td>
+                    <Table.Td>{rack.zone}</Table.Td>
+                    <Table.Td>{rack.cubicles.length}</Table.Td>
+                    <Table.Td>{stored}</Table.Td>
                     <Table.Td>
-                      <Group gap="xs" wrap="nowrap">
-                        <Progress
-                          value={percent}
-                          w={90}
-                          size="sm"
-                          color={percent >= 90 ? 'red' : percent >= 70 ? 'yellow' : 'teal'}
-                        />
-                        <Text size="xs" c="dimmed">
-                          {rack.occupied}/{rack.slots}
-                        </Text>
-                      </Group>
-                    </Table.Td>
-                    <Table.Td>
-                      <Badge variant="light" color={STATUS_COLORS[rack.status]}>
-                        {rack.status}
+                      <Badge variant="light" color={rack.active ? 'teal' : 'gray'}>
+                        {rack.active ? 'Activa' : 'Inactiva'}
                       </Badge>
                     </Table.Td>
                     <Table.Td>
@@ -290,7 +400,15 @@ function Racks() {
                         <ActionIcon
                           variant="subtle"
                           color="gray"
-                          aria-label={`Editar ${rack.code}`}
+                          aria-label={`Cubículos de ${rack.rackNumber}`}
+                          onClick={() => handleOpenCubicles(rack)}
+                        >
+                          <IconBox size={16} />
+                        </ActionIcon>
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Editar ${rack.rackNumber}`}
                           onClick={() => handleOpenEdit(rack)}
                         >
                           <IconPencil size={16} />
@@ -298,8 +416,8 @@ function Racks() {
                         <ActionIcon
                           variant="subtle"
                           color="red"
-                          aria-label={`Eliminar ${rack.code}`}
-                          onClick={() => handleRemove(rack.id)}
+                          aria-label={`Desactivar ${rack.rackNumber}`}
+                          onClick={() => void handleRemove(rack)}
                         >
                           <IconTrash size={16} />
                         </ActionIcon>
@@ -310,7 +428,7 @@ function Racks() {
               })}
               {filteredRacks.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={5}>
+                  <Table.Td colSpan={6}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay estanterías con esos filtros.
                     </Text>
@@ -325,64 +443,138 @@ function Racks() {
       {/* Formulario de alta y edición */}
       <Modal
         opened={formOpened}
-        onClose={handleCloseForm}
-        title={editingRack ? `Editar ${editingRack.code}` : 'Nueva estantería'}
+        onClose={closeForm}
+        title={draft.id === null ? 'Nueva estantería' : `Editar ${draft.rackNumber}`}
         centered
       >
         <Stack gap="sm">
           <TextInput
             label="Código"
             placeholder="RK-08"
-            value={draft.code}
-            onChange={(event) => setDraft({ ...draft, code: event.currentTarget.value })}
-            required
-          />
-          <Select
-            label="Tienda"
-            data={STORE_OPTIONS}
-            value={draft.store}
-            onChange={(value) => setDraft({ ...draft, store: value ?? draft.store })}
-            allowDeselect={false}
-            required
-          />
-          <Select
-            label="Zona"
-            data={ZONE_OPTIONS}
-            value={draft.zone}
-            onChange={(value) => setDraft({ ...draft, zone: value ?? draft.zone })}
-            allowDeselect={false}
-            required
-          />
-          <Group grow>
-            <NumberInput
-              label="Espacios"
-              min={1}
-              value={draft.slots}
-              onChange={(value) => setDraft({ ...draft, slots: toNumber(value) })}
-            />
-            <NumberInput
-              label="Ocupados"
-              min={0}
-              max={draft.slots}
-              value={draft.occupied}
-              onChange={(value) => setDraft({ ...draft, occupied: toNumber(value) })}
-            />
-          </Group>
-          <Select
-            label="Estado"
-            data={STATUS_FILTER_OPTIONS.slice(1)}
-            value={draft.status}
-            onChange={(value) =>
-              setDraft({ ...draft, status: (value as RackStatus) ?? draft.status })
+            value={draft.rackNumber}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, rackNumber: event.currentTarget.value }))
             }
-            allowDeselect={false}
+            required
+          />
+          {storeOptions.length > 1 && (
+            <Select
+              label="Tienda"
+              data={storeOptions}
+              value={draft.storeId}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, storeId: value ?? '' }))
+              }
+              allowDeselect={false}
+              searchable
+              required
+            />
+          )}
+          <TextInput
+            label="Zona"
+            placeholder="Piso de venta"
+            value={draft.zone}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, zone: event.currentTarget.value }))
+            }
+            required
+          />
+          <TextInput
+            label="Nombre"
+            value={draft.name}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, name: event.currentTarget.value }))
+            }
+          />
+          <Textarea
+            label="Descripción"
+            autosize
+            minRows={2}
+            value={draft.description}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, description: event.currentTarget.value }))
+            }
           />
           <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={handleCloseForm}>
+            <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!canSave}>
-              {editingRack ? 'Guardar cambios' : 'Crear estantería'}
+            <Button onClick={() => void handleSave()} loading={saving} disabled={!canSave}>
+              {draft.id === null ? 'Crear estantería' : 'Guardar cambios'}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Cubículos de la estantería seleccionada */}
+      <Modal
+        opened={cubiclesOpened}
+        onClose={closeCubicles}
+        title={selectedRack ? `Cubículos de ${selectedRack.rackNumber}` : 'Cubículos'}
+        centered
+        size="lg"
+      >
+        <Stack gap="sm">
+          <Table striped verticalSpacing="xs">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Número</Table.Th>
+                <Table.Th>Nombre</Table.Th>
+                <Table.Th>Prendas</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {selectedRack?.cubicles.map((cubicle) => (
+                <Table.Tr key={cubicle.id}>
+                  <Table.Td>{cubicle.cubicleNumber}</Table.Td>
+                  <Table.Td>{cubicle.name || '—'}</Table.Td>
+                  <Table.Td>{cubicle.totalQuantity}</Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify="flex-end">
+                      <ActionIcon
+                        variant="subtle"
+                        color="red"
+                        aria-label={`Desactivar cubículo ${cubicle.cubicleNumber}`}
+                        onClick={() => void handleRemoveCubicle(cubicle.id)}
+                      >
+                        <IconTrash size={16} />
+                      </ActionIcon>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {selectedRack?.cubicles.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={4}>
+                    <Text size="sm" c="dimmed" ta="center" py="sm">
+                      Esta estantería todavía no tiene cubículos.
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+
+          <Group grow align="end">
+            <TextInput
+              label="Nuevo cubículo"
+              placeholder="C-01"
+              value={cubicleNumber}
+              onChange={(event) => setCubicleNumber(event.currentTarget.value)}
+            />
+            <TextInput
+              label="Nombre"
+              value={cubicleName}
+              onChange={(event) => setCubicleName(event.currentTarget.value)}
+            />
+            <Button
+              leftSection={<IconPlus size={16} />}
+              onClick={() => void handleAddCubicle()}
+              loading={saving}
+              disabled={!cubicleNumber.trim()}
+            >
+              Agregar
             </Button>
           </Group>
         </Stack>
