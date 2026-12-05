@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { IconArrowRight, IconChevronRight, IconChevronUp } from "@tabler/icons-react";
+import { IconArrowRight, IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
 import { PRODUCTS, toCartItem } from "../../../data/productos";
@@ -181,13 +181,6 @@ function Catalog() {
       </section>
 
       <div className="catalog-container">
-        {/* BREADCRUMB */}
-        <nav className="catalog-breadcrumb" aria-label="Ruta de navegación">
-          <span>Inicio</span>
-          <IconChevronRight size={14} stroke={1.8} />
-          <span>Catálogo</span>
-        </nav>
-
         <section className="catalog-content">
           {/* botón para mostrar u ocultar los filtros en el celular */}
           <button

@@ -130,19 +130,6 @@
 }
 
 /* ===================================
-   BREADCRUMB
-=================================== */
-
-.catalog-breadcrumb {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin: 1.5rem 0;
-    color: var(--muted);
-    font-size: 0.9rem;
-}
-
-/* ===================================
    CONTENIDO
 =================================== */
 

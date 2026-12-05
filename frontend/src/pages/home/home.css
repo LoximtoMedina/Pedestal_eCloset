@@ -74,6 +74,8 @@
   max-width: 1200px;
   margin: 2.5rem auto;
   padding: 0 2.5rem;
+  /* el header es fijo: evita que tape el título al llegar por ancla */
+  scroll-margin-top: calc(10vh + 1rem);
 }
 
 .pedestalCarouselHeader {
@@ -115,6 +117,7 @@
 .pedestalAboutSection {
   height: 100vh;
   width: 100%;
+  scroll-margin-top: calc(10vh + 1rem);
 
   background: #d3d3d34f;
 
@@ -153,13 +156,6 @@
       border-radius: 14px;
       padding: 1.25rem 1.5rem;
 
-      .pedestalAboutDescription {
-        font-size: 1.35rem;
-        line-height: 1.45;
-        font-weight: 500;
-        color: hsl(0, 0%, 18%);
-      }
-
       .pedestalAboutCardHeader {
         display: flex;
         align-items: center;
@@ -187,6 +183,7 @@
   height: 100vh;
   width: 100%;
   padding: 2.5rem;
+  scroll-margin-top: calc(10vh + 1rem);
 }
 
 .pedestalContactInner {
@@ -249,12 +246,15 @@
 
 /* RESPONSIVE TABLET (769px - 1024px) */
 @media (max-width: 1024px) {
-  .pedestalHeroTitle {
-    font-size: 3rem;
-  }
+  /* se repite la ruta anidada para ganarle a la regla base */
+  .pedestalHeroWrapper .pedestalHeroInner {
+    .pedestalHeroTitle {
+      font-size: 3rem;
+    }
 
-  .pedestalHeroDescription {
-    font-size: 1.05rem;
+    .pedestalHeroDescription {
+      font-size: 1.05rem;
+    }
   }
 
   .pedestalCarouselSection {
@@ -270,18 +270,16 @@
   .pedestalAboutSection {
     height: auto;
     padding: 3rem 0;
-  }
 
-  .pedestalAboutInner {
-    gap: 2.5rem;
-  }
+    .pedestalAboutLeft {
+      .pedestalAboutTitle {
+        font-size: 2.35rem;
+      }
 
-  .pedestalAboutTitle {
-    font-size: 2.35rem;
-  }
-
-  .pedestalAboutDescription {
-    font-size: 1.15rem;
+      .pedestalAboutDescription {
+        font-size: 1.15rem;
+      }
+    }
   }
 
   .pedestalContactSection {
@@ -291,28 +289,34 @@
 
 /* RESPONSIVE MOBILE (hasta 768px) */
 @media (max-width: 768px) {
-  .pedestalHeroWrapper{
-    .pedestalHeroInner {
-      width: 80%;
-      padding: 2.5rem;
+  /* el header móvil mide 64px en lugar de 10vh */
+  .pedestalCarouselSection,
+  .pedestalAboutSection,
+  .pedestalContactSection {
+    scroll-margin-top: calc(64px + 1rem);
+  }
 
-      .pedestalHeroTitle {
-        font-size: 2.35rem;
-        line-height: 1.15;
-      }
+  .pedestalHeroWrapper .pedestalHeroInner {
+    width: 80%;
+    padding: 2.5rem;
 
-      .pedestalHeroDescription {
-        font-size: 1rem;
-      }
+    .pedestalHeroTitle {
+      font-size: 2.35rem;
+      line-height: 1.15;
+    }
 
-      .pedestalHeroControls {
-        display: flex;
-        flex-flow: column nowrap;
+    .pedestalHeroDescription {
+      font-size: 1rem;
+    }
 
-        .pedestalHeroPrimaryBtn, .pedestalHeroSecondaryBtn {
-          width: 100%;
-          padding: 0 1rem;
-        }
+    .pedestalHeroControls {
+      flex-direction: column;
+      align-items: stretch;
+
+      .pedestalHeroPrimaryBtn,
+      .pedestalHeroSecondaryBtn {
+        width: 100%;
+        padding: 0 1rem;
       }
     }
   }
@@ -336,29 +340,21 @@
     padding: 3rem 0;
     gap: 3rem;
 
-    .pedestalAboutLeft{
-      height: 40%;
-      width: 90%;
-    } 
-    
+    .pedestalAboutLeft,
     .pedestalAboutRight {
       height: 40%;
       width: 90%;
     }
-  }
 
-  .pedestalAboutInner {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2rem;
-  }
+    .pedestalAboutLeft {
+      .pedestalAboutTitle {
+        font-size: 2rem;
+      }
 
-  .pedestalAboutTitle {
-    font-size: 2rem;
-  }
-
-  .pedestalAboutDescription {
-    font-size: 1.05rem;
+      .pedestalAboutDescription {
+        font-size: 1.05rem;
+      }
+    }
   }
 
   .pedestalContactSection {

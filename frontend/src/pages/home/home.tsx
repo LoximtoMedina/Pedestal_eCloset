@@ -17,12 +17,10 @@ import { useViewportType } from '../../hooks/useViewportType';
 import { useMemo } from 'react';
 import { useLayoutNavItems } from '../../hooks/useLayoutNavItems';
 import type { HeaderNavItem } from '../../components/header/header';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 /*Importacion del css a la pagina home*/
 import './home.css';
-import PageSkeleton from '../../components/pageSkeleton/pageSkeleton';
-import { usePageLoading } from '../../hooks/usePageLoading';
 
 interface ContactFormValues {
   name: string;
@@ -32,9 +30,6 @@ interface ContactFormValues {
 }
 
 function Home() {
-  // estado de carga inicial mientras llegan los datos
-  const isLoading = usePageLoading();
-
   const viewport = useViewportType();
 
   // ancla de la URL (#seccion); se usa para llegar directo a una sección desde otra página
@@ -79,11 +74,6 @@ function Home() {
     void values;
   };
 
-  // mientras carga se muestra el esqueleto
-  if (isLoading) {
-    return <PageSkeleton variant="grid" />;
-  }
-
   return (
     <main className={`homePage homePage--${viewport}`}>
       {/* Hero Section */}
@@ -97,8 +87,8 @@ function Home() {
 
           <Group justify="center" gap="md" className="pedestalHeroControls">
             <Button
-              component="a"
-              href="#collections"
+              component={Link}
+              to="/shop/catalog"
               size="lg"
               radius="md"
               className="pedestalHeroPrimaryBtn"
@@ -144,7 +134,7 @@ function Home() {
             Acerca de nosotros
           </Title>
           <Text className="pedestalAboutDescription">
-            PEDESTAL es una empresa dedicada a la comercializacion de prendas de vestir y
+            PEDESTAL es una empresa dedicada a la comercialización de prendas de vestir y
             accesorios mediante una plataforma digital integrada que une ERP, eCommerce y eCloset.
           </Text>
         </div>
@@ -158,8 +148,8 @@ function Home() {
               </Title>
             </div>
             <Text className="pedestalAboutCardText">
-              Ofrecer una experiencia moderna y elegante en la adquisicion y gestion de prendas de
-              vestir, integrando tecnologia, diseno y calidad para ayudar a los clientes a
+              Ofrecer una experiencia moderna y elegante en la adquisición y gestión de prendas de
+              vestir, integrando tecnología, diseño y calidad para ayudar a los clientes a
               expresar su identidad.
             </Text>
           </div>
@@ -172,8 +162,8 @@ function Home() {
               </Title>
             </div>
             <Text className="pedestalAboutCardText">
-              Convertirnos en la plataforma lider en gestion de moda digital y comercio
-              electronico en Centroamerica.
+              Convertirnos en la plataforma líder en gestión de moda digital y comercio
+              electrónico en Centroamérica.
             </Text>
           </div>
 
@@ -185,7 +175,7 @@ function Home() {
               </Title>
             </div>
             <Text className="pedestalAboutCardText">
-              Elegancia, Innovacion, Calidad, Confianza, Responsabilidad y Exclusividad.
+              Elegancia, Innovación, Calidad, Confianza, Responsabilidad y Exclusividad.
             </Text>
           </div>
         </div>
