@@ -471,7 +471,7 @@
 /* ==========================================================================
    9. HEADER, MENÚS Y DRAWER
    ========================================================================== */
-[data-mantine-color-scheme='dark'] header {
+[data-mantine-color-scheme='dark'] .header {
   background-color: rgba(14, 12, 10, 0.86);
   border-bottom-color: var(--line);
 }
