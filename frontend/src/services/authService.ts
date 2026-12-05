@@ -95,7 +95,7 @@ export function setUnauthorizedListener(listener: UnauthorizedListener | null): 
   unauthorizedListener = listener;
 }
 
-function notifyUnauthorized(): void {
+export function notifyUnauthorized(): void {
   clearAuthToken();
   unauthorizedListener?.();
 }

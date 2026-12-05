@@ -1,18 +1,17 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE ÁREAS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
   Textarea,
@@ -20,73 +19,78 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  createArea,
+  deactivateArea,
+  listAreas,
+  updateArea,
+  type AreaListItem,
+} from '../../../services/adminService';
 import './areas.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LAS ÁREAS
+   2. TIPOS Y AYUDANTES DE LAS ÁREAS
    ========================================================================== */
 
-// Área o sector que agrupa varias tiendas bajo un jefe de área.
-interface WorkAreaRow {
-  id: string;
+// Borrador del formulario de alta y edición.
+interface AreaDraft {
+  id: number | null;
   name: string;
   description: string;
-  manager: string;
-  stores: number;
-  employees: number;
-  registeredAt: string;
-  active: boolean;
 }
-
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
 
 // Filtro de estado del área.
 const STATUS_OPTIONS = ['Todas', 'Activas', 'Inactivas'];
 
-// Áreas de ejemplo mientras no existe la API de organización.
-const initialAreas: WorkAreaRow[] = [
-  { id: 'ar-1', name: 'Zona Centro', description: 'Sucursales del centro y zona metropolitana', manager: 'Andrea Solís', stores: 3, employees: 48, registeredAt: '2019-02-04', active: true },
-  { id: 'ar-2', name: 'Zona Norte', description: 'Tiendas y bodega del corredor norte', manager: 'Fernando Lira', stores: 2, employees: 31, registeredAt: '2020-06-18', active: true },
-  { id: 'ar-3', name: 'Zona Sur', description: 'Puntos de venta del sur de la ciudad', manager: 'Gabriela Ruiz', stores: 2, employees: 26, registeredAt: '2021-03-09', active: true },
-  { id: 'ar-4', name: 'Zona Occidente', description: 'Sucursales del poniente y plazas nuevas', manager: 'Miguel Torres', stores: 2, employees: 22, registeredAt: '2022-08-22', active: true },
-  { id: 'ar-5', name: 'Tienda en Línea', description: 'Operación digital y catálogo web', manager: 'Karla Domínguez', stores: 1, employees: 9, registeredAt: '2023-01-16', active: true },
-  { id: 'ar-6', name: 'Zona Bajío', description: 'Expansión planeada para el próximo ejercicio', manager: 'Héctor Palma', stores: 0, employees: 0, registeredAt: '2024-05-02', active: false },
-];
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
-
 // Área vacía que precarga el formulario de alta.
-const emptyArea: WorkAreaRow = {
-  id: '',
-  name: '',
-  description: '',
-  manager: '',
-  stores: 0,
-  employees: 0,
-  registeredAt: '',
-  active: true,
-};
+const emptyArea: AreaDraft = { id: null, name: '', description: '' };
+
+// El backend devuelve las fechas en ISO; la tabla solo muestra el día.
+const formatDate = (value: string) => (value ? value.slice(0, 10) : '—');
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Areas() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<WorkAreaRow[]>(initialAreas);
+  const [rows, setRows] = useState<AreaListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todas');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<WorkAreaRow>(emptyArea);
+  const [draft, setDraft] = useState<AreaDraft>(emptyArea);
+
+  // Trae las áreas activas desde GET /api/admin/areas.
+  const loadAreas = useCallback(async () => {
+    try {
+      setError(null);
+      const page = await listAreas({ page: 1, pageSize: 100 });
+      setRows(page.items);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar las áreas.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAreas();
+  }, [loadAreas]);
 
   // Áreas que cumplen la búsqueda y el filtro de estado.
   const filteredRows = useMemo(() => {
@@ -95,8 +99,8 @@ function Areas() {
       const matchesTerm =
         term.length === 0 ||
         row.name.toLowerCase().includes(term) ||
-        row.manager.toLowerCase().includes(term) ||
-        row.description.toLowerCase().includes(term);
+        (row.managerName ?? '').toLowerCase().includes(term) ||
+        (row.description ?? '').toLowerCase().includes(term);
       const matchesStatus =
         statusFilter === 'Todas' ||
         (statusFilter === 'Activas' ? row.active : !row.active);
@@ -106,8 +110,7 @@ function Areas() {
 
   // Indicadores de la parte superior.
   const activeCount = rows.filter((row) => row.active).length;
-  const totalStores = rows.reduce((sum, row) => sum + row.stores, 0);
-  const totalEmployees = rows.reduce((sum, row) => sum + row.employees, 0);
+  const totalStores = rows.reduce((sum, row) => sum + row.storeCount, 0);
 
   // Abre el formulario vacío para registrar un área.
   const handleCreate = () => {
@@ -116,28 +119,58 @@ function Areas() {
   };
 
   // Abre el formulario con los datos del área seleccionada.
-  const handleEdit = (row: WorkAreaRow) => {
-    setDraft({ ...row });
+  const handleEdit = (row: AreaListItem) => {
+    setDraft({
+      id: row.id,
+      name: row.name,
+      description: row.description ?? '',
+    });
     openForm();
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega un área nueva.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
+  // Guarda el borrador: crea el área o actualiza la existente.
+  const handleSave = async () => {
+    if (!draft.name.trim() || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        name: draft.name.trim(),
+        description: draft.description.trim() || null,
+      };
+
+      if (draft.id === null) {
+        await createArea(payload);
+      } else {
+        await updateArea(draft.id, payload);
       }
-      return [{ ...draft, id: `ar-${Date.now()}` }, ...current];
-    });
-    closeForm();
+
+      closeForm();
+      await loadAreas();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el área.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Quita el área de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
+  // Borrado lógico del área (falla si todavía tiene tiendas activas).
+  const handleDelete = async (row: AreaListItem) => {
+    setError(null);
+    try {
+      await deactivateArea(row.id);
+      await loadAreas();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'No se pudo desactivar el área.'
+      );
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="areasPage">
@@ -156,6 +189,12 @@ function Areas() {
           Nueva área
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="areasStats">
@@ -181,14 +220,6 @@ function Areas() {
           </Text>
           <Text fw={700} size="lg">
             {totalStores}
-          </Text>
-        </Paper>
-        <Paper className="areasStatCard" p="sm" radius="md" withBorder>
-          <Text size="xs" c="dimmed">
-            Personal adscrito
-          </Text>
-          <Text fw={700} size="lg">
-            {totalEmployees}
           </Text>
         </Paper>
       </div>
@@ -223,7 +254,6 @@ function Areas() {
                 <Table.Th>Área</Table.Th>
                 <Table.Th>Jefe de área</Table.Th>
                 <Table.Th>Tiendas</Table.Th>
-                <Table.Th>Personal</Table.Th>
                 <Table.Th>Registro</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
@@ -240,10 +270,9 @@ function Areas() {
                       {row.description || 'Sin descripción'}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{row.manager || '—'}</Table.Td>
-                  <Table.Td>{row.stores}</Table.Td>
-                  <Table.Td>{row.employees}</Table.Td>
-                  <Table.Td>{row.registeredAt || '—'}</Table.Td>
+                  <Table.Td>{row.managerName || '—'}</Table.Td>
+                  <Table.Td>{row.storeCount}</Table.Td>
+                  <Table.Td>{formatDate(row.registrationDate)}</Table.Td>
                   <Table.Td>
                     <Badge variant="light" color={row.active ? 'teal' : 'gray'}>
                       {row.active ? 'Activa' : 'Inactiva'}
@@ -262,8 +291,8 @@ function Areas() {
                       <ActionIcon
                         variant="subtle"
                         color="red"
-                        aria-label={`Eliminar área ${row.name}`}
-                        onClick={() => handleDelete(row.id)}
+                        aria-label={`Desactivar área ${row.name}`}
+                        onClick={() => void handleDelete(row)}
                       >
                         <IconTrash size={16} />
                       </ActionIcon>
@@ -273,7 +302,7 @@ function Areas() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={7}>
+                  <Table.Td colSpan={6}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay áreas con esos filtros.
                     </Text>
@@ -289,7 +318,7 @@ function Areas() {
       <Modal
         opened={formOpened}
         onClose={closeForm}
-        title={draft.id ? 'Editar área' : 'Nueva área'}
+        title={draft.id === null ? 'Nueva área' : 'Editar área'}
         centered
       >
         <Stack gap="sm">
@@ -301,14 +330,6 @@ function Areas() {
               setDraft((current) => ({ ...current, name: event.currentTarget.value }))
             }
           />
-          <TextInput
-            label="Jefe de área"
-            placeholder="Ej. Andrea Solís"
-            value={draft.manager}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, manager: event.currentTarget.value }))
-            }
-          />
           <Textarea
             label="Descripción"
             autosize
@@ -318,44 +339,15 @@ function Areas() {
               setDraft((current) => ({ ...current, description: event.currentTarget.value }))
             }
           />
-          <Group grow>
-            <NumberInput
-              label="Tiendas"
-              min={0}
-              value={draft.stores}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, stores: toNumber(value) }))
-              }
-            />
-            <NumberInput
-              label="Personal"
-              min={0}
-              value={draft.employees}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, employees: toNumber(value) }))
-              }
-            />
-          </Group>
-          <TextInput
-            type="date"
-            label="Fecha de registro"
-            value={draft.registeredAt}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, registeredAt: event.currentTarget.value }))
-            }
-          />
-          <Switch
-            label="Área activa"
-            checked={draft.active}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, active: event.currentTarget.checked }))
-            }
-          />
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button
+              onClick={() => void handleSave()}
+              loading={saving}
+              disabled={!draft.name.trim()}
+            >
               Guardar
             </Button>
           </Group>
