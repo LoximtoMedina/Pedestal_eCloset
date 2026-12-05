@@ -1,13 +1,15 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE DESCUENTOS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
+  MultiSelect,
   NumberInput,
   Paper,
   Select,
@@ -18,36 +20,50 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { formatPrice } from '../../../utils/formatoPrecio';
+import { getCatalog, getCatalogFilters } from '../../../services/shopService';
+import {
+  createDiscount,
+  deactivateDiscount,
+  getDiscountImpact,
+  listDiscounts,
+  updateDiscount,
+  type DiscountImpact,
+  type DiscountItem,
+} from '../../../services/promotionsService';
 import './discounts.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LOS DESCUENTOS
+   2. TIPOS Y AYUDANTES DE LOS DESCUENTOS
    ========================================================================== */
 
-// Situación de la campaña de descuento.
+// Situación de la campaña: se deduce comparando sus fechas con hoy.
 type DiscountStatus = 'Activo' | 'Programado' | 'Finalizado';
 
-// Alcance sobre el que se aplica el descuento.
-type DiscountScope = 'Producto' | 'Categoría' | 'Tienda' | 'Todo el catálogo';
+// El backend solo permite descontar una prenda o un tipo de prenda.
+type TargetKind = 'CLOTHE' | 'TYPE';
 
-// Descuento de campaña registrado en el sistema.
-interface DiscountRow {
-  id: string;
+// Borrador del formulario de alta y edición.
+interface DiscountDraft {
+  id: number | null;
   name: string;
-  scope: DiscountScope;
-  target: string;
   percentage: number;
-  affected: number;
   startsAt: string;
   endsAt: string;
+  targetKind: TargetKind;
+  // ids elegidos en el MultiSelect (siempre texto en Mantine)
+  targetIds: string[];
 }
-
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
 
 // Color de la píldora según la situación del descuento.
 const STATUS_COLORS: Record<DiscountStatus, string> = {
@@ -58,82 +74,170 @@ const STATUS_COLORS: Record<DiscountStatus, string> = {
 
 // Opciones de los filtros (la primera es siempre "Todos").
 const STATUS_FILTER_OPTIONS = ['Todos', 'Activo', 'Programado', 'Finalizado'];
-const SCOPE_OPTIONS: DiscountScope[] = ['Producto', 'Categoría', 'Tienda', 'Todo el catálogo'];
+const TARGET_KIND_OPTIONS: { value: TargetKind; label: string }[] = [
+  { value: 'CLOTHE', label: 'Prenda' },
+  { value: 'TYPE', label: 'Tipo de prenda' },
+];
+
+// Día de hoy en formato ISO corto, para comparar con las fechas.
+const today = () => new Date().toISOString().slice(0, 10);
 
 // Deduce la situación de la campaña comparando sus fechas con hoy.
-function getDiscountStatus(row: DiscountRow): DiscountStatus {
-  const today = new Date().toISOString().slice(0, 10);
-  if (row.startsAt > today) return 'Programado';
-  if (row.endsAt < today) return 'Finalizado';
+function getDiscountStatus(row: DiscountItem): DiscountStatus {
+  if (row.startDate > today()) return 'Programado';
+  if (row.endDate < today()) return 'Finalizado';
   return 'Activo';
 }
 
-// Descuentos de ejemplo mientras no existe la API de promociones.
-const initialDiscounts: DiscountRow[] = [
-  { id: 'dc-1', name: 'Abrigos de temporada', scope: 'Categoría', target: 'Abrigos', percentage: 25, affected: 48, startsAt: '2025-11-15', endsAt: '2026-01-31' },
-  { id: 'dc-2', name: 'Playera Essential', scope: 'Producto', target: 'SKU-PE-BEI-M', percentage: 15, affected: 1, startsAt: '2025-11-01', endsAt: '2025-12-15' },
-  { id: 'dc-3', name: 'Liquidación de verano', scope: 'Todo el catálogo', target: 'Todas las categorías', percentage: 30, affected: 412, startsAt: '2025-08-01', endsAt: '2025-10-31' },
-  { id: 'dc-4', name: 'Tienda Galerías', scope: 'Tienda', target: 'Tienda Galerías', percentage: 10, affected: 190, startsAt: '2025-11-20', endsAt: '2025-12-31' },
-  { id: 'dc-5', name: 'Sneakers selección', scope: 'Categoría', target: 'Calzado', percentage: 20, affected: 36, startsAt: '2026-01-05', endsAt: '2026-02-28' },
-  { id: 'dc-6', name: 'Gorra Classic', scope: 'Producto', target: 'SKU-GC-NEG-U', percentage: 35, affected: 1, startsAt: '2025-11-25', endsAt: '2026-01-10' },
-];
+// El backend devuelve las fechas en ISO; la tabla solo muestra el día.
+const formatDate = (value: string) => (value ? value.slice(0, 10) : '—');
 
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
 
 // Descuento vacío que precarga el formulario de alta.
-const emptyDiscount: DiscountRow = {
-  id: '',
+const emptyDiscount: DiscountDraft = {
+  id: null,
   name: '',
-  scope: 'Categoría',
-  target: '',
   percentage: 10,
-  affected: 0,
-  startsAt: '',
+  startsAt: today(),
   endsAt: '',
+  targetKind: 'CLOTHE',
+  targetIds: [],
 };
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Discounts() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<DiscountRow[]>(initialDiscounts);
+  const [rows, setRows] = useState<DiscountItem[]>([]);
+  const [impact, setImpact] = useState<DiscountImpact[]>([]);
+  // nombres de prendas y tipos de prenda para mostrar los objetivos
+  const [clotheNames, setClotheNames] = useState<Record<number, string>>({});
+  const [typeNames, setTypeNames] = useState<Record<number, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
-  const [scopeFilter, setScopeFilter] = useState('Todos');
+  const [kindFilter, setKindFilter] = useState('Todos');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<DiscountRow>(emptyDiscount);
+  const [draft, setDraft] = useState<DiscountDraft>(emptyDiscount);
+
+  // Trae los descuentos, su impacto y el catálogo con sus tipos.
+  const loadDiscounts = useCallback(async () => {
+    try {
+      setError(null);
+      const [page, impactRows] = await Promise.all([
+        listDiscounts({ page: 1, pageSize: 100 }),
+        getDiscountImpact().catch(() => []),
+      ]);
+      setRows(page.items);
+      setImpact(impactRows);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudieron cargar los descuentos.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // carga inicial: descuentos y catálogo (prendas + tipos)
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([
+      listDiscounts({ page: 1, pageSize: 100 }),
+      getDiscountImpact().catch(() => [] as DiscountImpact[]),
+      getCatalog({ page: 1, pageSize: 100 }),
+      getCatalogFilters(),
+    ])
+      .then(([page, impactRows, catalog, filters]) => {
+        if (cancelled) return;
+        setRows(page.items);
+        setImpact(impactRows);
+        setClotheNames(
+          Object.fromEntries(catalog.items.map((item) => [item.id, item.name]))
+        );
+        setTypeNames(
+          Object.fromEntries(filters.types.map((type) => [type.id, type.name]))
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : 'No se pudieron cargar los descuentos.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Nombre legible de cada objetivo del descuento.
+  const targetLabels = useCallback(
+    (row: DiscountItem) =>
+      row.targets.map((target) =>
+        target.clotheId !== null
+          ? (clotheNames[target.clotheId] ?? `Prenda #${target.clotheId}`)
+          : (typeNames[target.clotheTypeId ?? 0] ?? `Tipo #${target.clotheTypeId}`)
+      ),
+    [clotheNames, typeNames]
+  );
+
+  // Líneas y monto ya descontados por campaña.
+  const impactOf = (row: DiscountItem) =>
+    impact.find((item) => item.discountId === row.id) ?? null;
 
   // Descuentos que cumplen la búsqueda y los filtros activos.
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
+      const labels = targetLabels(row);
       const matchesTerm =
         term.length === 0 ||
         row.name.toLowerCase().includes(term) ||
-        row.target.toLowerCase().includes(term);
+        labels.some((label) => label.toLowerCase().includes(term));
       const matchesStatus =
         statusFilter === 'Todos' || getDiscountStatus(row) === statusFilter;
-      const matchesScope = scopeFilter === 'Todos' || row.scope === scopeFilter;
-      return matchesTerm && matchesStatus && matchesScope;
+      const matchesKind =
+        kindFilter === 'Todos' ||
+        row.targets.some((target) =>
+          kindFilter === 'Prenda' ? target.clotheId !== null : target.clotheTypeId !== null
+        );
+      return matchesTerm && matchesStatus && matchesKind;
     });
-  }, [rows, search, statusFilter, scopeFilter]);
+  }, [rows, search, statusFilter, kindFilter, targetLabels]);
 
   // Indicadores de la parte superior.
   const activeRows = rows.filter((row) => getDiscountStatus(row) === 'Activo');
   const activeCount = activeRows.length;
-  const affectedTotal = activeRows.reduce((sum, row) => sum + row.affected, 0);
+  const affectedTotal = activeRows.reduce(
+    (sum, row) => sum + (impactOf(row)?.linesAffected ?? 0),
+    0
+  );
   const averagePercentage =
     activeCount === 0
       ? 0
-      : Math.round(
-          activeRows.reduce((sum, row) => sum + row.percentage, 0) / activeCount
-        );
+      : Math.round(activeRows.reduce((sum, row) => sum + row.percentage, 0) / activeCount);
+
+  // Opciones del formulario: prendas o tipos según lo elegido.
+  const draftOptions = Object.entries(
+    draft.targetKind === 'CLOTHE' ? clotheNames : typeNames
+  ).map(([id, name]) => ({ value: id, label: name }));
 
   // Abre el formulario vacío para crear un descuento.
   const handleCreate = () => {
@@ -142,28 +246,87 @@ function Discounts() {
   };
 
   // Abre el formulario con los datos del descuento seleccionado.
-  const handleEdit = (row: DiscountRow) => {
-    setDraft({ ...row });
+  const handleEdit = (row: DiscountItem) => {
+    const first = row.targets[0];
+    setDraft({
+      id: row.id,
+      name: row.name,
+      percentage: row.percentage,
+      startsAt: row.startDate,
+      endsAt: row.endDate,
+      targetKind: first?.clotheId != null ? 'CLOTHE' : 'TYPE',
+      targetIds: row.targets
+        .map((target) =>
+          target.clotheId !== null ? String(target.clotheId) : String(target.clotheTypeId)
+        )
+        .filter((id) => id !== 'null'),
+    });
     openForm();
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega uno nuevo.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
+  // Guarda el borrador: crea el descuento o actualiza el existente.
+  const handleSave = async () => {
+    if (
+      !draft.name.trim() ||
+      !draft.startsAt ||
+      !draft.endsAt ||
+      draft.targetIds.length === 0 ||
+      saving
+    ) {
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const payload = {
+        name: draft.name.trim(),
+        startDate: draft.startsAt,
+        endDate: draft.endsAt,
+        percentage: draft.percentage,
+        active: true,
+        // el DTO acepta ambos campos; solo viaja el que corresponde
+        targets: draft.targetIds.map((id) =>
+          draft.targetKind === 'CLOTHE'
+            ? { clotheId: Number(id), clotheTypeId: null }
+            : { clotheId: null, clotheTypeId: Number(id) }
+        ),
+      };
+
+      if (draft.id === null) {
+        await createDiscount(payload);
+      } else {
+        await updateDiscount(draft.id, payload);
       }
-      return [{ ...draft, id: `dc-${Date.now()}` }, ...current];
-    });
-    closeForm();
+
+      closeForm();
+      await loadDiscounts();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el descuento.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Quita el descuento de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
+  // Borrado lógico del descuento (Active = 0).
+  const handleDelete = async (row: DiscountItem) => {
+    setError(null);
+    try {
+      await deactivateDiscount(row.id);
+      await loadDiscounts();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'No se pudo desactivar el descuento.'
+      );
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="discountsPage">
@@ -175,13 +338,19 @@ function Discounts() {
           </Text>
           <Title order={3}>Descuentos</Title>
           <Text size="sm" c="dimmed">
-            Campañas por producto, categoría o tienda con su vigencia y alcance.
+            Campañas por prenda o tipo de prenda con su vigencia y su impacto.
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
           Nuevo descuento
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="discountsStats">
@@ -203,7 +372,7 @@ function Discounts() {
         </Paper>
         <Paper className="discountsStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Productos alcanzados
+            Líneas afectadas
           </Text>
           <Text fw={700} size="lg">
             {affectedTotal}
@@ -224,7 +393,7 @@ function Discounts() {
         <Group className="discountsFilters" gap="sm">
           <TextInput
             className="discountsSearch"
-            placeholder="Buscar por campaña o alcance"
+            placeholder="Buscar por campaña o prenda"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
@@ -238,12 +407,12 @@ function Discounts() {
             aria-label="Filtrar por estado"
           />
           <Select
-            data={['Todos', ...SCOPE_OPTIONS]}
-            value={scopeFilter}
-            onChange={(value) => setScopeFilter(value ?? 'Todos')}
+            data={['Todos', ...TARGET_KIND_OPTIONS.map((kind) => kind.label)]}
+            value={kindFilter}
+            onChange={(value) => setKindFilter(value ?? 'Todos')}
             allowDeselect={false}
             w={190}
-            aria-label="Filtrar por alcance"
+            aria-label="Filtrar por objetivo"
           />
           <Text size="xs" c="dimmed">
             {filteredRows.length} de {rows.length}
@@ -255,10 +424,10 @@ function Discounts() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Campaña</Table.Th>
-                <Table.Th>Alcance</Table.Th>
+                <Table.Th>Objetivo</Table.Th>
                 <Table.Th>Aplica a</Table.Th>
                 <Table.Th>Descuento</Table.Th>
-                <Table.Th>Productos</Table.Th>
+                <Table.Th>Impacto</Table.Th>
                 <Table.Th>Vigencia</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
@@ -267,6 +436,9 @@ function Discounts() {
             <Table.Tbody>
               {filteredRows.map((row) => {
                 const status = getDiscountStatus(row);
+                const rowImpact = impactOf(row);
+                const labels = targetLabels(row);
+
                 return (
                   <Table.Tr key={row.id}>
                     <Table.Td>
@@ -276,12 +448,14 @@ function Discounts() {
                     </Table.Td>
                     <Table.Td>
                       <Badge variant="outline" color="gray">
-                        {row.scope}
+                        {row.targets.every((target) => target.clotheId !== null)
+                          ? 'Prenda'
+                          : 'Tipo de prenda'}
                       </Badge>
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm" maw={200}>
-                        {row.target}
+                      <Text size="sm" maw={220} truncate title={labels.join(', ')}>
+                        {labels.join(', ')}
                       </Text>
                     </Table.Td>
                     <Table.Td>
@@ -289,10 +463,21 @@ function Discounts() {
                         {row.percentage}%
                       </Badge>
                     </Table.Td>
-                    <Table.Td>{row.affected}</Table.Td>
+                    <Table.Td>
+                      {rowImpact ? (
+                        <Text size="xs" c="dimmed">
+                          {rowImpact.linesAffected} líneas ·{' '}
+                          {formatPrice(rowImpact.totalDiscounted)}
+                        </Text>
+                      ) : (
+                        <Text size="xs" c="dimmed">
+                          Sin uso
+                        </Text>
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       <Text size="xs" c="dimmed">
-                        {row.startsAt || '—'} → {row.endsAt || '—'}
+                        {formatDate(row.startDate)} → {formatDate(row.endDate)}
                       </Text>
                     </Table.Td>
                     <Table.Td>
@@ -313,8 +498,8 @@ function Discounts() {
                         <ActionIcon
                           variant="subtle"
                           color="red"
-                          aria-label={`Eliminar descuento ${row.name}`}
-                          onClick={() => handleDelete(row.id)}
+                          aria-label={`Desactivar descuento ${row.name}`}
+                          onClick={() => void handleDelete(row)}
                         >
                           <IconTrash size={16} />
                         </ActionIcon>
@@ -355,42 +540,38 @@ function Discounts() {
           />
           <Group grow>
             <Select
-              label="Alcance"
-              data={SCOPE_OPTIONS}
-              value={draft.scope}
+              label="Objetivo"
+              data={TARGET_KIND_OPTIONS}
+              value={draft.targetKind}
               onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
-                  scope: (value as DiscountScope) ?? 'Categoría',
+                  targetKind: (value as TargetKind) ?? 'CLOTHE',
+                  // al cambiar de objetivo se limpian los ids elegidos
+                  targetIds: [],
                 }))
               }
               allowDeselect={false}
             />
             <NumberInput
               label="Porcentaje"
-              min={0}
+              min={1}
               max={100}
+              decimalScale={2}
               value={draft.percentage}
               onChange={(value) =>
                 setDraft((current) => ({ ...current, percentage: toNumber(value) }))
               }
             />
           </Group>
-          <TextInput
-            label="Aplica a"
-            placeholder="Producto, categoría o tienda"
-            value={draft.target}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, target: event.currentTarget.value }))
-            }
-          />
-          <NumberInput
-            label="Productos alcanzados"
-            min={0}
-            value={draft.affected}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, affected: toNumber(value) }))
-            }
+          <MultiSelect
+            label={draft.targetKind === 'CLOTHE' ? 'Prendas' : 'Tipos de prenda'}
+            placeholder="Elige al menos uno"
+            data={draftOptions}
+            value={draft.targetIds}
+            onChange={(value) => setDraft((current) => ({ ...current, targetIds: value }))}
+            searchable
+            hidePickedOptions
           />
           <Group grow>
             <TextInput
@@ -414,7 +595,16 @@ function Discounts() {
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button
+              onClick={() => void handleSave()}
+              loading={saving}
+              disabled={
+                !draft.name.trim() ||
+                !draft.startsAt ||
+                !draft.endsAt ||
+                draft.targetIds.length === 0
+              }
+            >
               Guardar
             </Button>
           </Group>
