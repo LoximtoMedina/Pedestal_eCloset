@@ -11,6 +11,7 @@ import {
   loginUser,
   registerUser,
   saveAuthToken,
+  setUnauthorizedListener,
   type LoginRequestPayload,
   type RegisterRequestPayload,
   type SessionUserData,
@@ -40,6 +41,19 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isLoadingSession, setIsLoadingSession] = useState<boolean>(true);
+
+  // Si una petición autenticada devuelve 401 (cuenta bloqueada o desactivada, o
+  // token vencido), authService avisa acá y la sesión se cierra al instante: la
+  // guarda de rutas manda a /login sin necesidad de recargar.
+  useEffect(() => {
+    setUnauthorizedListener(() => {
+      setUser(null);
+      setIsAuthenticated(false);
+      setIsLoadingSession(false);
+    });
+
+    return () => setUnauthorizedListener(null);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

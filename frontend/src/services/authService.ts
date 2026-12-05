@@ -82,6 +82,38 @@ export function clearAuthToken(): void {
   sessionStorage.removeItem(authTokenStorageKey);
 }
 
+// Aviso de sesión inválida: cuando una petición autenticada recibe 401 (token
+// vencido, cuenta desactivada o bloqueada) se borra el token y se avisa al
+// AuthProvider, que deja la sesión en el acto; la guarda de rutas redirige a
+// /login sin esperar a que el usuario recargue la página.
+type UnauthorizedListener = () => void;
+
+let unauthorizedListener: UnauthorizedListener | null = null;
+
+// Registrar (o limpiar con null) quién reacciona a un 401 de sesión.
+export function setUnauthorizedListener(listener: UnauthorizedListener | null): void {
+  unauthorizedListener = listener;
+}
+
+function notifyUnauthorized(): void {
+  clearAuthToken();
+  unauthorizedListener?.();
+}
+
+// Valida una petición autenticada: si el fallo es 401 la sesión se cierra (token
+// borrado y AuthProvider avisado), y en cualquier caso se lanza el error legible.
+async function throwIfFailed(response: Response): Promise<void> {
+  if (response.ok) {
+    return;
+  }
+
+  if (response.status === 401) {
+    notifyUnauthorized();
+  }
+
+  throw new Error(await parseApiError(response));
+}
+
 // Extrae un mensaje legible desde ProblemDetails o respuestas de error del backend.
 async function parseApiError(response: Response): Promise<string> {
   try {
@@ -182,10 +214,7 @@ export async function getCurrentSessionUser(
     },
   });
 
-  if (!response.ok) {
-    const errorMessage = await parseApiError(response);
-    throw new Error(errorMessage);
-  }
+  await throwIfFailed(response);
 
   return (await response.json()) as SessionUserData;
 }
@@ -215,7 +244,5 @@ export async function changePassword(
   });
 
   // el backend responde 204 sin cuerpo cuando el cambio se aplica
-  if (!response.ok) {
-    throw new Error(await parseApiError(response));
-  }
+  await throwIfFailed(response);
 }
