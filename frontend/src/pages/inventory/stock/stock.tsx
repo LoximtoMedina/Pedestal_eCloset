@@ -1,9 +1,10 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE STOCK
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
@@ -18,124 +19,142 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconAdjustments, IconSearch } from '@tabler/icons-react';
+import { IconAdjustments, IconAlertCircle, IconSearch } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  assignStock,
+  listRacks,
+  listStock,
+  type CubicleItem,
+  type StockItem,
+} from '../../../services/inventoryService';
 import './stock.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DEL STOCK
+   2. TIPOS Y AYUDANTES DEL STOCK
    ========================================================================== */
 
 // Semáforo de existencias de una variante.
-type StockStatus = 'Óptimo' | 'Bajo' | 'Crítico' | 'Agotado';
-
-// Existencias de una variante concreta en una tienda.
-interface StockRow {
-  id: string;
-  sku: string;
-  product: string;
-  size: string;
-  color: string;
-  store: string;
-  available: number;
-  reserved: number;
-  min: number;
-}
-
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Tiendas donde se controla el inventario.
-const STORE_OPTIONS = [
-  'Tienda Centro',
-  'Tienda Plaza Norte',
-  'Tienda Galerías',
-  'Bodega Central',
-];
+type StockStatus = 'Óptimo' | 'Bajo' | 'Agotado';
 
 // Color de la píldora según el semáforo.
 const STATUS_COLORS: Record<StockStatus, string> = {
   Óptimo: 'teal',
-  Bajo: 'yellow',
-  Crítico: 'orange',
+  Bajo: 'orange',
   Agotado: 'red',
 };
 
-// Opciones del filtro de estado (incluye "Todos").
-const STATUS_FILTER_OPTIONS = ['Todos', 'Óptimo', 'Bajo', 'Crítico', 'Agotado'];
+// Opciones del filtro de estado.
+const STATUS_OPTIONS: StockStatus[] = ['Óptimo', 'Bajo', 'Agotado'];
+const STATUS_FILTER_OPTIONS = ['Todos', ...STATUS_OPTIONS];
 
-// Clasifica la variante comparando lo disponible con el mínimo configurado.
-function getStockStatus(row: StockRow): StockStatus {
-  if (row.available === 0) return 'Agotado';
-  if (row.available <= row.min) return 'Crítico';
-  if (row.available <= row.min * 2) return 'Bajo';
+// Clasifica la variante con el semáforo que calcula el backend.
+function getStockStatus(row: StockItem): StockStatus {
+  if (row.totalQuantity === 0) return 'Agotado';
+  if (row.lowStock) return 'Bajo';
   return 'Óptimo';
 }
-
-// Datos de ejemplo mientras no existe la API de inventario.
-const initialStock: StockRow[] = [
-  { id: 'st-1', sku: 'SKU-PE-BEI-M', product: 'Playera Essential', size: 'M', color: 'Beige', store: 'Tienda Centro', available: 24, reserved: 3, min: 10 },
-  { id: 'st-2', sku: 'SKU-PE-NEG-S', product: 'Playera Essential', size: 'S', color: 'Negro', store: 'Tienda Plaza Norte', available: 0, reserved: 0, min: 8 },
-  { id: 'st-3', sku: 'SKU-SM-BLA-M', product: 'Sudadera Minimal', size: 'M', color: 'Blanco', store: 'Tienda Galerías', available: 6, reserved: 2, min: 8 },
-  { id: 'st-4', sku: 'SKU-PC-CAF-L', product: 'Pantalón Cargo', size: 'L', color: 'Café', store: 'Tienda Centro', available: 18, reserved: 4, min: 12 },
-  { id: 'st-5', sku: 'SKU-GC-NEG-U', product: 'Gorra Classic', size: 'Única', color: 'Negro', store: 'Bodega Central', available: 42, reserved: 0, min: 15 },
-  { id: 'st-6', sku: 'SKU-CH-NEG-M', product: 'Chaqueta Urban', size: 'M', color: 'Negro', store: 'Tienda Plaza Norte', available: 9, reserved: 1, min: 6 },
-  { id: 'st-7', sku: 'SKU-PO-VER-L', product: 'Playera Oversize', size: 'L', color: 'Verde oliva', store: 'Tienda Galerías', available: 3, reserved: 1, min: 10 },
-  { id: 'st-8', sku: 'SKU-SB-NEG-S', product: 'Short Basic', size: 'S', color: 'Negro', store: 'Bodega Central', available: 31, reserved: 5, min: 12 },
-  { id: 'st-9', sku: 'SKU-SG-GRI-M', product: 'Sudadera Graphic', size: 'M', color: 'Gris', store: 'Tienda Centro', available: 0, reserved: 0, min: 6 },
-];
 
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Stock() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<StockRow[]>(initialStock);
+  const [rows, setRows] = useState<StockItem[]>([]);
+  const [cubicles, setCubicles] = useState<
+    { cubicle: CubicleItem; rackNumber: string }[]
+  >([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [storeFilter, setStoreFilter] = useState('Todas las tiendas');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [adjustOpened, { open: openAdjust, close: closeAdjust }] = useDisclosure(false);
-  const [editingRow, setEditingRow] = useState<StockRow | null>(null);
+  const [editingRow, setEditingRow] = useState<StockItem | null>(null);
+  const [adjustCubicleId, setAdjustCubicleId] = useState('');
   const [adjustValue, setAdjustValue] = useState(0);
+  const [adjustReason, setAdjustReason] = useState('');
 
-  // Variantes que cumplen la búsqueda y los filtros activos.
+  // Trae el stock por variante y los cubículos donde se puede ubicar.
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [stockPage, racks] = await Promise.all([
+        listStock({ page: 1, pageSize: 100 }),
+        listRacks(),
+      ]);
+      setRows(stockPage.items);
+      setCubicles(
+        racks.flatMap((rack) =>
+          rack.cubicles
+            .filter((cubicle) => cubicle.active)
+            .map((cubicle) => ({ cubicle, rackNumber: rack.rackNumber }))
+        )
+      );
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el stock.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Opciones de cubículo: estante · cubículo.
+  const cubicleOptions = useMemo(
+    () =>
+      cubicles.map(({ cubicle, rackNumber }) => ({
+        value: String(cubicle.id),
+        label: `${rackNumber} · ${cubicle.cubicleNumber}${
+          cubicle.name ? ` (${cubicle.name})` : ''
+        }`,
+      })),
+    [cubicles]
+  );
+
+  // Variantes que cumplen la búsqueda y el filtro de estado.
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
       const matchesTerm =
         term.length === 0 ||
-        row.product.toLowerCase().includes(term) ||
+        row.clotheName.toLowerCase().includes(term) ||
         row.sku.toLowerCase().includes(term) ||
-        row.color.toLowerCase().includes(term);
-      const matchesStore =
-        storeFilter === 'Todas las tiendas' || row.store === storeFilter;
+        row.colorName.toLowerCase().includes(term);
       const matchesStatus =
         statusFilter === 'Todos' || getStockStatus(row) === statusFilter;
-      return matchesTerm && matchesStore && matchesStatus;
+      return matchesTerm && matchesStatus;
     });
-  }, [rows, search, storeFilter, statusFilter]);
+  }, [rows, search, statusFilter]);
 
   // Indicadores de la parte superior.
-  const totalAvailable = rows.reduce((sum, row) => sum + row.available, 0);
-  const lowStockCount = rows.filter((row) => {
-    const status = getStockStatus(row);
-    return status === 'Bajo' || status === 'Crítico';
-  }).length;
-  const soldOutCount = rows.filter((row) => row.available === 0).length;
+  const totalAvailable = rows.reduce((sum, row) => sum + row.totalQuantity, 0);
+  const lowStockCount = rows.filter((row) => getStockStatus(row) === 'Bajo').length;
+  const soldOutCount = rows.filter((row) => row.totalQuantity === 0).length;
 
   // Abre el ajuste de existencias para una variante concreta.
-  const handleOpenAdjust = (row: StockRow) => {
+  const handleOpenAdjust = (row: StockItem) => {
     setEditingRow(row);
-    setAdjustValue(row.available);
+    setAdjustValue(row.totalQuantity);
+    setAdjustCubicleId(
+      row.locations[0]
+        ? String(row.locations[0].cubicleId)
+        : cubicles[0]
+          ? String(cubicles[0].cubicle.id)
+          : ''
+    );
+    setAdjustReason('');
     openAdjust();
   };
 
@@ -145,16 +164,33 @@ function Stock() {
     setEditingRow(null);
   };
 
-  // Guarda la nueva cantidad disponible de la variante.
-  const handleSaveAdjust = () => {
-    if (!editingRow) return;
-    setRows((current) =>
-      current.map((row) =>
-        row.id === editingRow.id ? { ...row, available: Math.max(0, adjustValue) } : row
-      )
-    );
-    handleCloseAdjust();
+  // Fija la cantidad de la variante en el cubículo elegido.
+  const handleSaveAdjust = async () => {
+    if (!editingRow || !adjustCubicleId || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await assignStock({
+        clotheVariantId: editingRow.clotheVariantId,
+        cubicleId: Number(adjustCubicleId),
+        quantity: Math.max(0, adjustValue),
+        reason: adjustReason.trim() || null,
+      });
+      handleCloseAdjust();
+      await loadData();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo ajustar el stock.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="stockPage">
@@ -166,10 +202,16 @@ function Stock() {
           </Text>
           <Title order={3}>Stock por variante</Title>
           <Text size="sm" c="dimmed">
-            Existencias disponibles, reservadas y mínimo configurado por tienda.
+            Existencias por tienda, mínimo configurado y desglose por cubículo.
           </Text>
         </div>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="stockStats">
@@ -218,14 +260,6 @@ function Stock() {
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todas las tiendas', ...STORE_OPTIONS]}
-            value={storeFilter}
-            onChange={(value) => setStoreFilter(value ?? 'Todas las tiendas')}
-            allowDeselect={false}
-            w={190}
-            aria-label="Filtrar por tienda"
-          />
-          <Select
             data={STATUS_FILTER_OPTIONS}
             value={statusFilter}
             onChange={(value) => setStatusFilter(value ?? 'Todos')}
@@ -244,9 +278,8 @@ function Stock() {
               <Table.Tr>
                 <Table.Th>Producto</Table.Th>
                 <Table.Th>Variante</Table.Th>
-                <Table.Th>Tienda</Table.Th>
+                <Table.Th>Ubicaciones</Table.Th>
                 <Table.Th>Disponible</Table.Th>
-                <Table.Th>Reservado</Table.Th>
                 <Table.Th>Mínimo</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
@@ -255,11 +288,12 @@ function Stock() {
             <Table.Tbody>
               {filteredRows.map((row) => {
                 const status = getStockStatus(row);
+
                 return (
-                  <Table.Tr key={row.id}>
+                  <Table.Tr key={row.clotheVariantId}>
                     <Table.Td>
                       <Text size="sm" fw={500}>
-                        {row.product}
+                        {row.clotheName}
                       </Text>
                       <Text size="xs" c="dimmed">
                         {row.sku}
@@ -267,21 +301,28 @@ function Stock() {
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">
-                        {row.size} · {row.color}
+                        {row.sizeName} · {row.colorName}
                       </Text>
                     </Table.Td>
-                    <Table.Td>{row.store}</Table.Td>
+                    <Table.Td>
+                      <Text size="xs" c="dimmed">
+                        {row.locations.length === 0
+                          ? 'Sin ubicación'
+                          : row.locations
+                              .map((location) => `${location.cubicleName}: ${location.quantity}`)
+                              .join(' · ')}
+                      </Text>
+                    </Table.Td>
                     <Table.Td>
                       <Text
                         size="sm"
                         fw={600}
-                        className={row.available === 0 ? 'stockAvailableEmpty' : undefined}
+                        className={row.totalQuantity === 0 ? 'stockAvailableEmpty' : undefined}
                       >
-                        {row.available}
+                        {row.totalQuantity}
                       </Text>
                     </Table.Td>
-                    <Table.Td>{row.reserved}</Table.Td>
-                    <Table.Td>{row.min}</Table.Td>
+                    <Table.Td>{row.minStock}</Table.Td>
                     <Table.Td>
                       <Badge variant="light" color={STATUS_COLORS[status]}>
                         {status}
@@ -304,7 +345,7 @@ function Stock() {
               })}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={8}>
+                  <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay variantes con esos filtros.
                     </Text>
@@ -321,27 +362,48 @@ function Stock() {
         <Stack gap="sm">
           <div>
             <Text size="sm" fw={500}>
-              {editingRow?.product}
+              {editingRow?.clotheName}
             </Text>
             <Text size="xs" c="dimmed">
-              {editingRow?.sku} · {editingRow?.size} · {editingRow?.color} ·{' '}
-              {editingRow?.store}
+              {editingRow?.sku} · {editingRow?.sizeName} · {editingRow?.colorName}
             </Text>
           </div>
+          <Select
+            label="Cubículo"
+            placeholder="Selecciona dónde está la prenda"
+            data={cubicleOptions}
+            value={adjustCubicleId || null}
+            onChange={(value) => setAdjustCubicleId(value ?? '')}
+            searchable
+            allowDeselect={false}
+          />
           <NumberInput
-            label="Unidades disponibles"
+            label="Unidades en ese cubículo"
             min={0}
             value={adjustValue}
             onChange={(value) => setAdjustValue(toNumber(value))}
           />
+          <TextInput
+            label="Motivo"
+            placeholder="Ej. conteo físico, merma"
+            value={adjustReason}
+            onChange={(event) => setAdjustReason(event.currentTarget.value)}
+          />
           <Text size="xs" c="dimmed">
-            Mínimo configurado: {editingRow?.min} · Reservado: {editingRow?.reserved}
+            Mínimo configurado: {editingRow?.minStock}. El ajuste queda registrado como
+            movimiento.
           </Text>
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={handleCloseAdjust}>
               Cancelar
             </Button>
-            <Button onClick={handleSaveAdjust}>Guardar</Button>
+            <Button
+              onClick={() => void handleSaveAdjust()}
+              loading={saving}
+              disabled={!adjustCubicleId}
+            >
+              Guardar
+            </Button>
           </Group>
         </Stack>
       </Modal>
