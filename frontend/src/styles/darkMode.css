@@ -1,0 +1,508 @@
+/* ==========================================================================
+   1. BASE DEL TEMA OSCURO
+   Mantine pone data-mantine-color-scheme="dark" en <html> cuando el tema
+   activo es oscuro (por elección o por preferencia del sistema).
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] {
+  color-scheme: dark;
+
+  --bg: hsl(24, 8%, 7%);
+  --surface: hsl(24, 8%, 11%);
+  --text: hsl(30, 8%, 78%);
+  --text-h: hsl(30, 15%, 96%);
+  --border: hsl(24, 8%, 22%);
+}
+
+[data-mantine-color-scheme='dark'] body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* el botón global de App.css pinta el texto casi negro: se aclara en oscuro */
+[data-mantine-color-scheme='dark'] button {
+  color: hsl(30, 12%, 92%);
+}
+
+/* cambiar de tema con una transición corta en lugar de un salto seco */
+html[data-mantine-color-scheme] body {
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+/* ==========================================================================
+   2. TIENDA: VARIABLES DE LAS PÁGINAS
+   catálogo, carrito, detalle, pedidos y checkout comparten la misma paleta.
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] :is(
+  .catalog-page,
+  .cart-page,
+  .detail-page,
+  .my-orders-page,
+  .checkout-page
+) {
+  --bg: #141210;
+  --surface: #1c1917;
+  --ink: #f0ece7;
+  --muted: #a49b93;
+  --line: #322c27;
+  --brown: #c9a68d;
+  --brown-dark: #dcbfa8;
+  --accent: #31514a;
+  --accent-hover: #3f6459;
+}
+
+/* ==========================================================================
+   3. CATÁLOGO
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .catalog-hero {
+  background: #211d1a;
+}
+
+[data-mantine-color-scheme='dark'] .hero-image::after {
+  background: linear-gradient(
+    90deg,
+    rgba(20, 18, 16, 0.95) 0%,
+    rgba(20, 18, 16, 0.75) 30%,
+    rgba(20, 18, 16, 0) 65%
+  );
+}
+
+[data-mantine-color-scheme='dark'] :is(.hero-content p, .hero-side-text) {
+  color: #b6ada4;
+}
+
+[data-mantine-color-scheme='dark'] .hero-side-text {
+  border-left-color: #6b615a;
+}
+
+[data-mantine-color-scheme='dark'] .hero-btn {
+  background: #f0ece7;
+  color: #141210;
+}
+
+[data-mantine-color-scheme='dark'] .hero-btn:hover {
+  background: #d5ccc3;
+}
+
+[data-mantine-color-scheme='dark'] .filter-list label {
+  color: #cbc2b9;
+}
+
+[data-mantine-color-scheme='dark'] .sizes button:hover {
+  background: #2a251f;
+}
+
+[data-mantine-color-scheme='dark'] .range__track {
+  background: #3a332c;
+}
+
+[data-mantine-color-scheme='dark'] :is(.clear-filters, .catalog-empty button) {
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] :is(.clear-filters, .catalog-empty button):hover {
+  background: #2a251f;
+}
+
+/* tarjetas de producto */
+[data-mantine-color-scheme='dark'] .product-card {
+  background: #1c1917;
+}
+
+[data-mantine-color-scheme='dark'] .product-card__media {
+  background: #2a2521;
+}
+
+[data-mantine-color-scheme='dark'] .product-card__price {
+  color: #d8d0c8;
+}
+
+/* ==========================================================================
+   4. CARRITO
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .extra {
+  background: #221e1a;
+}
+
+[data-mantine-color-scheme='dark'] .cart-item__img {
+  background: #2a2521;
+}
+
+[data-mantine-color-scheme='dark'] .cart-item__qty {
+  background: #2a2521;
+}
+
+[data-mantine-color-scheme='dark'] .cart-item__qty button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+[data-mantine-color-scheme='dark'] :is(.summary-row, .benefit svg) {
+  color: #cbc2b9;
+}
+
+/* ==========================================================================
+   5. DETALLE DE PRODUCTO
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .detail-summary {
+  color: #c3bab1;
+}
+
+[data-mantine-color-scheme='dark'] .detail-sizes > button.is-selected {
+  background: #2a251f;
+}
+
+[data-mantine-color-scheme='dark'] :is(.detail-btn--outline, .detail-help button) {
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] .detail-btn--outline:hover:not(:disabled) {
+  background: #2a251f;
+}
+
+[data-mantine-color-scheme='dark'] :is(.gallery__thumb, .gallery__main) {
+  background: #2a2521;
+}
+
+[data-mantine-color-scheme='dark'] .gallery__zoom {
+  background: #2a2521;
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] .star-rating__star::before {
+  background: linear-gradient(90deg, #d9a441 var(--relleno), #3a332c var(--relleno));
+}
+
+[data-mantine-color-scheme='dark'] .detail-description li::before {
+  background: #a8894a;
+}
+
+/* ==========================================================================
+   6. MIS PEDIDOS
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .my-orders-tab:hover {
+  background: #2a251f;
+}
+
+[data-mantine-color-scheme='dark'] .my-orders-help:hover {
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] :is(
+  .order-card__thumb,
+  .order-card__thumb-more,
+  .order-detail__thumb
+) {
+  background: #2a2521;
+  color: #8f857c;
+}
+
+[data-mantine-color-scheme='dark'] .order-card__canceled {
+  background: #221e1a;
+}
+
+[data-mantine-color-scheme='dark'] .order-track__dot {
+  border-color: #4a413a;
+}
+
+/* estados del pedido en versión oscura */
+[data-mantine-color-scheme='dark'] .status-pill--delivered {
+  color: #7fd3a2;
+  background: rgba(47, 125, 79, 0.22);
+}
+
+[data-mantine-color-scheme='dark'] .status-pill--shipping {
+  color: #9bc0ee;
+  background: rgba(44, 95, 150, 0.24);
+}
+
+[data-mantine-color-scheme='dark'] .status-pill--preparing {
+  color: #e0b071;
+  background: rgba(160, 106, 27, 0.24);
+}
+
+[data-mantine-color-scheme='dark'] .status-pill--canceled {
+  color: #e59a95;
+  background: rgba(166, 58, 53, 0.26);
+}
+
+/* ==========================================================================
+   7. CHECKOUT
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .field :is(input, select) {
+  background: #221e1a;
+}
+
+[data-mantine-color-scheme='dark'] :is(.field input::placeholder, .field select:invalid) {
+  color: #8f857c;
+}
+
+[data-mantine-color-scheme='dark'] .opcion {
+  background: #221e1a;
+}
+
+[data-mantine-color-scheme='dark'] .opcion:hover {
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] .opcion.is-selected {
+  background: #2a251f;
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] .opcion input {
+  background: #221e1a;
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] .checkout-steps__circle {
+  background: #2a2521;
+  color: #cbc2b9;
+}
+
+[data-mantine-color-scheme='dark'] .checkout-steps__item.is-done .checkout-steps__circle {
+  background: #3a332c;
+  color: #f0ece7;
+}
+
+/* ==========================================================================
+   8. HOME
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .pedestalHeroInner {
+  background-color: rgba(20, 18, 16, 0.82);
+}
+
+[data-mantine-color-scheme='dark'] .pedestalHeroPrimaryBtn {
+  background-color: hsl(30, 15%, 92%);
+  color: hsl(24, 10%, 8%);
+}
+
+[data-mantine-color-scheme='dark'] .pedestalHeroPrimaryBtn:hover {
+  background-color: hsl(30, 10%, 78%);
+}
+
+[data-mantine-color-scheme='dark'] .pedestalHeroSecondaryBtn {
+  background-color: #221e1a;
+  color: #f0ece7;
+  border-color: #4a413a;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalHeroSecondaryBtn:hover {
+  background-color: #2a251f;
+  border-color: #6b615a;
+}
+
+[data-mantine-color-scheme='dark'] :is(
+  .pedestalCarouselHeader,
+  .pedestalCarouselQuoteText,
+  .pedestalCarouselQuoteAuthor,
+  .pedestalAboutCardTitle,
+  .pedestalContactTitle
+) {
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] :is(
+  .pedestalAboutDescription,
+  .pedestalAboutCardText,
+  .pedestalContactLabel
+) {
+  color: #c3bab1;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutSection {
+  background: #1a1714;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalAboutCard {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+[data-mantine-color-scheme='dark'] .pedestalContactSubtitle {
+  color: #a49b93;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalContactInput {
+  background-color: #221e1a;
+  border-color: #4a413a;
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalContactInput:focus {
+  background-color: #2a251f;
+  border-color: #6b615a;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalContactSubmitBtn {
+  background-color: #f0ece7;
+  color: #141210;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalContactSubmitBtn:hover {
+  background-color: #d5ccc3;
+}
+
+/* ==========================================================================
+   9. HEADER, MENÚS Y DRAWER
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] header {
+  background-color: rgba(20, 18, 16, 0.72);
+  border-bottom-color: #322c27;
+}
+
+[data-mantine-color-scheme='dark'] .navLink {
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] .navLink:hover {
+  color: #a49b93;
+}
+
+[data-mantine-color-scheme='dark'] .sessionAvatarTrigger {
+  border-color: #4a413a;
+  background-color: rgba(30, 27, 24, 0.8);
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] .sessionAvatarTrigger:hover {
+  background-color: #2a251f;
+  border-color: #6b615a;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalMenuDropdown {
+  background-color: #1c1917;
+  border-color: #322c27;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalMenuItem {
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalMenuItem:hover {
+  background-color: #2a251f;
+}
+
+[data-mantine-color-scheme='dark'] .mobileBurger {
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] .pedestalDrawerContent {
+  background-color: #1c1917;
+}
+
+[data-mantine-color-scheme='dark'] :is(.mobileNavLink, .mobileProfileOptionBtn) {
+  color: #e8e2db;
+  border-bottom-color: #322c27;
+}
+
+/* el hover global agranda los botones: el conmutador no debe moverse */
+.themeToggleBtn:hover {
+  scale: none;
+  opacity: 1;
+}
+
+/* fila del tema en el drawer móvil */
+.mobileThemeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+}
+
+.mobileThemeRow .mobileNavLink {
+  border-bottom: 0;
+}
+
+/* botón flotante de tema en login y registro (no tienen header) */
+.authThemeToggle {
+  position: fixed;
+  top: 0.9rem;
+  right: 0.9rem;
+  z-index: 30;
+}
+
+/* fila del tema en la barra lateral */
+.pedestalSidebarTheme {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+}
+
+/* ==========================================================================
+   10. FOOTER
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .pedestalFooter {
+  background-color: #141210;
+}
+
+[data-mantine-color-scheme='dark'] :is(
+  .pedestalFooterTitleBrand,
+  .pedestalFooterColumnTitle
+) {
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] :is(
+  .pedestalFooterDescription,
+  .pedestalFooterLink,
+  .pedestalFooterSocialBtn
+) {
+  color: #a49b93;
+}
+
+[data-mantine-color-scheme='dark'] :is(.pedestalFooterLink, .pedestalFooterSocialBtn):hover {
+  color: #e8e2db;
+}
+
+/* ==========================================================================
+   11. LOGIN Y REGISTRO
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] :is(.loginPage, .signUpPage) {
+  background-color: #141210;
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginFormCard, .signUpFormCard) {
+  background-color: #1c1917;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginTitle, .signUpTitle) {
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginLabel, .signUpLabel, .loginCheckboxLabel, .signUpCheckboxLabel) {
+  color: #cbc2b9;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginInput, .signUpInput) {
+  background-color: #221e1a;
+  border-color: #4a413a;
+  color: #f0ece7;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginInput, .signUpInput):focus-within {
+  border-color: #6b615a;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginSubmitBtn, .signUpSubmitBtn) {
+  background-color: #f0ece7;
+  color: #141210;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginSubmitBtn, .signUpSubmitBtn):hover {
+  background-color: #d5ccc3;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginFooterText, .signUpFooterText) {
+  color: #a49b93;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginRegisterLink, .signUpLoginLink) {
+  color: #e8e2db;
+}
+
+[data-mantine-color-scheme='dark'] :is(.loginRegisterLink, .signUpLoginLink):hover {
+  color: #a49b93;
+}

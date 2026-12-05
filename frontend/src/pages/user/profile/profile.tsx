@@ -22,6 +22,8 @@ import { useAuth } from '../../../hooks/authHook';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { changePassword } from '../../../services/authService';
 import './profile.css';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ==========================================================================
    2. TIPOS DE DATOS DEL PERFIL
@@ -62,6 +64,9 @@ const emptyPasswordForm: PasswordForm = { current: '', next: '', confirm: '' };
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Profile() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   useLayoutNavItems<HeaderNavItem>(profileHeaderItems);
 
   const { user } = useAuth();
@@ -133,6 +138,11 @@ function Profile() {
       setIsSavingPassword(false);
     }
   };
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="form" />;
+  }
 
   return (
     <section className="profilePage">

@@ -17,6 +17,8 @@ import { IconHanger, IconPhoto, IconSparkles } from '@tabler/icons-react';
 import type { HeaderNavItem } from '../../../components/header/header';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import './tryOn.css';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ==========================================================================
    2. TIPOS DE DATOS DEL PROBADOR
@@ -70,6 +72,9 @@ const eclosetHeaderItems: HeaderNavItem[] = [
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function TryOn() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   useLayoutNavItems<HeaderNavItem>(eclosetHeaderItems);
 
   const [garment, setGarment] = useState(GARMENT_OPTIONS[0]!);
@@ -96,6 +101,11 @@ function TryOn() {
     setCurrent(result);
     setResults((existing) => [result, ...existing]);
   };
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="detail" />;
+  }
 
   return (
     <section className="tryOnPage">

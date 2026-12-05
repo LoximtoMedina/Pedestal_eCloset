@@ -25,6 +25,8 @@ import {
 } from "../../../data/productos";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./productDetail.css";
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 // ruta base del detalle: se le agrega el id del producto
 const DETAIL_ROUTE = "/shop/catalog/product-detail";
@@ -463,8 +465,16 @@ function ProductDetailView({ product }: { product: ProductDetailData }) {
 =================================== */
 
 function ProductDetailPage() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const { id } = useParams();
   const product = getProductDetail(Number(id));
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="detail" />;
+  }
 
   // si el id no existe, se muestra el mensaje de no encontrado
   if (!product) {

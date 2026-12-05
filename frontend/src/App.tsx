@@ -4,6 +4,7 @@
 import '@mantine/core/styles.css';
 import '@mantine/carousel/styles.css';
 import './App.css';
+import './styles/darkMode.css';
 
 
 /* ==========================================================================
@@ -20,13 +21,14 @@ import AppRoutes from './routes/appRoutes';
    --------------------------------------------------------------------------
    Envuelve la app con:
    - AuthProvider: maneja el estado de sesión y usuario de forma global.
-   - MantineProvider: provee el tema y componentes de interfaz de Mantine.
+   - MantineProvider: provee el tema (claro, oscuro o el del sistema) y los
+     componentes de interfaz de Mantine.
    - BrowserRouter: habilita el enrutamiento basado en la URL del navegador.
    ========================================================================== */
 function App() {
   return (
     <AuthProvider>
-      <MantineProvider>
+      <MantineProvider defaultColorScheme="auto">
         <BrowserRouter>
           <AppRoutes />
         </BrowserRouter>

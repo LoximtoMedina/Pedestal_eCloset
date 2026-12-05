@@ -17,6 +17,8 @@ import {
 import { useCart, type CartLine } from "../../../context/CartContext";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./cart.css";
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
    DATOS
@@ -152,10 +154,18 @@ function ExtraSection({
 =================================== */
 
 function Cart() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const navigate = useNavigate();
   const { items, totalUnits, subtotal, changeQuantity, removeItem } = useCart();
 
   const unitLabel = totalUnits === 1 ? "producto" : "productos";
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <main className="cart-page">

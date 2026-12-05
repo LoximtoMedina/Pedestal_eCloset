@@ -18,6 +18,8 @@ import { IconCheck, IconPlus, IconTrash, IconX } from '@tabler/icons-react';
 import type { HeaderNavItem } from '../../../components/header/header';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import './outfitPlanner.css';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ==========================================================================
    2. TIPOS DE DATOS DEL PLANIFICADOR
@@ -88,6 +90,9 @@ const eclosetHeaderItems: HeaderNavItem[] = [
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function OutfitPlanner() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   useLayoutNavItems<HeaderNavItem>(eclosetHeaderItems);
 
   const [selection, setSelection] = useState<Partial<Record<GarmentSlot, ClosetGarment>>>({});
@@ -132,6 +137,11 @@ function OutfitPlanner() {
   const handleDeleteOutfit = (id: string) => {
     setSavedOutfits((current) => current.filter((outfit) => outfit.id !== id));
   };
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="form" />;
+  }
 
   return (
     <section className="outfitPlannerPage">

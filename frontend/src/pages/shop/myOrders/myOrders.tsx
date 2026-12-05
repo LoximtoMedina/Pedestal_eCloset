@@ -10,6 +10,8 @@ import {
 import { PRODUCTS } from "../../../data/productos";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./myOrders.css";
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
    DATOS DE EJEMPLO
@@ -357,6 +359,9 @@ function OrderCard({ order }: { order: Order }) {
 =================================== */
 
 function MyOrders() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const [filter, setFilter] = useState<"all" | OrderStatus>("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
 
@@ -380,6 +385,11 @@ function MyOrders() {
     // "newest": el más reciente primero
     return [...filtered].sort((a, b) => b.date.localeCompare(a.date));
   }, [filter, sortOrder]);
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <main className="my-orders-page">

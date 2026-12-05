@@ -17,6 +17,7 @@ import {
 } from '@mantine/core';
 import { useLocation, useNavigate } from 'react-router';
 import logo from '../../assets/PedestalLogo.svg';
+import ThemeToggle from '../themeToggle/themeToggle';
 import './sideBar.css';
 
 export interface SideBarSubLink {
@@ -158,6 +159,13 @@ function SideBar({
       </ScrollArea>
 
       <div className="pedestalSidebarFooter">
+        <div className="pedestalSidebarTheme">
+          <Text size="xs" c="dimmed">
+            Tema
+          </Text>
+          <ThemeToggle />
+        </div>
+
         <Menu position="top-end" withArrow shadow="md">
           <Menu.Target>
             <UnstyledButton className="pedestalSidebarUserBtn">

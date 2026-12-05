@@ -1,0 +1,61 @@
+/* ==========================================================================
+   1. CONTENEDOR DEL ESQUELETO
+   Deja el mismo espacio que el header fijo y el ancho de las páginas.
+   ========================================================================== */
+.pageSkeleton {
+  width: 90%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: calc(var(--header-height, 90px) + 2rem) 0 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* ==========================================================================
+   2. VARIANTES DE DOS COLUMNAS
+   ========================================================================== */
+.pageSkeleton__detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.pageSkeleton__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+/* ==========================================================================
+   3. FILAS DE LISTADO
+   ========================================================================== */
+.pageSkeleton__row {
+  flex-direction: row;
+  align-items: center;
+  padding: 1rem;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 12px;
+}
+
+/* ==========================================================================
+   4. RESPONSIVE
+   ========================================================================== */
+@media (max-width: 900px) {
+  .pageSkeleton {
+    width: 92%;
+  }
+
+  .pageSkeleton__detail,
+  .pageSkeleton__form {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .pageSkeleton {
+    padding-top: calc(var(--header-height, 70px) + 1.5rem);
+  }
+}

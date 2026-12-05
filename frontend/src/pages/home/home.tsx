@@ -21,6 +21,8 @@ import { useLocation } from 'react-router';
 
 /*Importacion del css a la pagina home*/
 import './home.css';
+import PageSkeleton from '../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../hooks/usePageLoading';
 
 interface ContactFormValues {
   name: string;
@@ -30,6 +32,9 @@ interface ContactFormValues {
 }
 
 function Home() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const viewport = useViewportType();
 
   // ancla de la URL (#seccion); se usa para llegar directo a una sección desde otra página
@@ -73,6 +78,11 @@ function Home() {
     contactForm.reset();
     void values;
   };
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="grid" />;
+  }
 
   return (
     <main className={`homePage homePage--${viewport}`}>

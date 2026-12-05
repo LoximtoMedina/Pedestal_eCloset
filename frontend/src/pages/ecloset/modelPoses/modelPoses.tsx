@@ -28,6 +28,8 @@ import {
 import type { HeaderNavItem } from '../../../components/header/header';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import './modelPoses.css';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ==========================================================================
    2. TIPOS DE DATOS DE LAS POSES
@@ -115,6 +117,9 @@ const emptyDraft: PoseDraft = {
    4. COMPONENTE PRINCIPAL
    ========================================================================== */
 function ModelPoses() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   useLayoutNavItems<HeaderNavItem>(eclosetHeaderItems);
 
   const [rows, setRows] = useState<PoseRow[]>(initialPoses);
@@ -168,6 +173,11 @@ function ModelPoses() {
   const handleDelete = (id: string) => {
     setRows((current) => current.filter((row) => row.id !== id));
   };
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="grid" />;
+  }
 
   return (
     <section className="modelPosesPage">

@@ -5,6 +5,8 @@ import { useCart } from "../../../context/CartContext";
 import { PRODUCTS, toCartItem } from "../../../data/productos";
 import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
 import "./catalog.css";
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
    DATOS DE LOS FILTROS
@@ -70,6 +72,9 @@ function FilterSection({ title, children }: { title: string; children: ReactNode
 =================================== */
 
 function Catalog() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const { addItem } = useCart();
 
   // en pantallas chicas los filtros arrancan ocultos
@@ -142,6 +147,11 @@ function Catalog() {
     if (sortOrder === "newest") return [...filtered].sort((a, b) => b.id - a.id);
     return filtered;
   }, [categories, selectedSizes, selectedColors, priceRange, sortOrder]);
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="grid" />;
+  }
 
   return (
     <main className="catalog-page">

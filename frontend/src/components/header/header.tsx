@@ -5,6 +5,7 @@ import { Avatar, Burger, Drawer, Menu, Stack, UnstyledButton } from '@mantine/co
 import { useDisclosure } from '@mantine/hooks';
 import { useNavigate } from 'react-router';
 import { useViewportType } from '../../hooks/useViewportType';
+import ThemeToggle from '../themeToggle/themeToggle';
 import './header.css';
 import logo from '../../assets/PedestalLogo.svg';
 
@@ -194,6 +195,7 @@ function Header({
       {/* Derecha (Tablet / Desktop): Avatar + flecha (con sesión) o Botones Auth (sin sesión) */}
       {!isMobile && (
         <div className="sessionButtons">
+          <ThemeToggle />
           {showSessionMenu ? (
             <Menu
               position="bottom-end"
@@ -334,6 +336,11 @@ function Header({
               })}
 
               {/* Opciones de usuario o botones de sesión en móvil */}
+              <div className="mobileThemeRow">
+                <span className="mobileNavLink">Tema</span>
+                <ThemeToggle />
+              </div>
+
               {showSessionMenu ? (
                 <Stack gap="xs" className="mobileUserSection">
                   <div className="mobileUserHeader">

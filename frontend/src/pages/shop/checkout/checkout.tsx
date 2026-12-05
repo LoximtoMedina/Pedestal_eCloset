@@ -25,6 +25,8 @@ import {
 import { useCart, type CartLine } from "../../../context/CartContext";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./checkout.css";
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
    DATOS (por ahora fijos; luego vendrán de la base)
@@ -581,6 +583,9 @@ function OrderConfirmedPanel({
 =================================== */
 
 function Checkout() {
+  // estado de carga inicial mientras llegan los datos
+  const isLoading = usePageLoading();
+
   const [shipping, setShipping] = useState<ShippingMethod>("standard");
   const [payment, setPayment] = useState<PaymentMethod>("card");
   const { items, clear } = useCart();
@@ -648,6 +653,11 @@ function Checkout() {
   }
 
   const reviewing = stage === "review";
+
+  // mientras carga se muestra el esqueleto
+  if (isLoading) {
+    return <PageSkeleton variant="form" />;
+  }
 
   return (
     <main className="checkout-page">

@@ -12,6 +12,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useViewportType } from '../../../hooks/useViewportType';
+import ThemeToggle from '../../../components/themeToggle/themeToggle';
 import './login.css';
 
 /* ==========================================================================
@@ -49,6 +50,10 @@ function Login({ onSubmit, onRegisterClick }: LoginProps) {
 
   return (
     <main className={`loginPage loginPage--${viewport}`}>
+      <div className="authThemeToggle">
+        <ThemeToggle />
+      </div>
+
       <div className="loginWrapper">
         <Paper className="loginFormCard" component="section" aria-label="Iniciar sesión">
           <Title order={2} className="loginTitle">
