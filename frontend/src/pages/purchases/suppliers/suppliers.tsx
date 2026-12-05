@@ -1,18 +1,17 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE PROVEEDORES
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
   Modal,
-  NumberInput,
   Paper,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
   TextInput,
@@ -20,87 +19,131 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
+  IconAlertCircle,
   IconPencil,
   IconPlus,
   IconSearch,
   IconTrash,
-  IconTruckDelivery,
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  createSupplier,
+  deactivateSupplier,
+  getSupplier,
+  listSuppliers,
+  updateSupplier,
+  type SupplierListItem,
+  type SupplierTypeCode,
+} from '../../../services/purchasesService';
 import './suppliers.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LOS PROVEEDORES
+   2. TIPOS Y AYUDANTES DE LOS PROVEEDORES
    ========================================================================== */
 
-// Proveedor con el que se levantan las órdenes de compra.
-interface SupplierRow {
-  id: string;
-  name: string;
-  contact: string;
+// Borrador del formulario de alta y edición.
+interface SupplierDraft {
+  id: number | null;
+  supplierType: SupplierTypeCode;
+  documentId: string;
+  firstName: string;
+  middleName: string;
+  firstSurname: string;
+  secondSurname: string;
+  businessName: string;
+  tradeName: string;
+  taxId: string;
   email: string;
   phone: string;
-  category: string;
-  leadTime: number;
-  orders: number;
-  active: boolean;
+  direction: string;
+  city: string;
 }
 
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Giro principal de cada proveedor.
-const CATEGORY_OPTIONS = [
-  'Textiles',
-  'Confección',
-  'Calzado',
-  'Accesorios',
-  'Importación',
+// Etiquetas del tipo de proveedor (el código es el que espera el backend).
+const TYPE_OPTIONS: { value: SupplierTypeCode; label: string }[] = [
+  { value: 'N', label: 'Persona' },
+  { value: 'J', label: 'Empresa' },
 ];
-
-// Proveedores de ejemplo mientras no existe la API de compras.
-const initialSuppliers: SupplierRow[] = [
-  { id: 'sp-1', name: 'Textiles Andinos', contact: 'María Quispe', email: 'ventas@textilesandinos.com', phone: '555 120 4432', category: 'Textiles', leadTime: 12, orders: 34, active: true },
-  { id: 'sp-2', name: 'Confecciones Raíz', contact: 'Jorge Salas', email: 'contacto@raiz.mx', phone: '555 887 1020', category: 'Confección', leadTime: 20, orders: 18, active: true },
-  { id: 'sp-3', name: 'Calzado Norte', contact: 'Ana Beltrán', email: 'pedidos@calzadonorte.com', phone: '555 340 7761', category: 'Calzado', leadTime: 15, orders: 26, active: true },
-  { id: 'sp-4', name: 'Accesorios Bruno', contact: 'Bruno Méndez', email: 'bruno@accesoriosbruno.com', phone: '555 903 2288', category: 'Accesorios', leadTime: 7, orders: 41, active: true },
-  { id: 'sp-5', name: 'Importadora Sur', contact: 'Lucía Ferrer', email: 'compras@importadorasur.com', phone: '555 771 6650', category: 'Importación', leadTime: 35, orders: 9, active: false },
-  { id: 'sp-6', name: 'Hilos del Valle', contact: 'Pedro Ortiz', email: 'info@hilosdelvalle.mx', phone: '555 611 9042', category: 'Textiles', leadTime: 10, orders: 12, active: true },
-];
-
-// Convierte lo que devuelve NumberInput a un número seguro.
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : Number(value) || 0;
 
 // Proveedor vacío que precarga el formulario de alta.
-const emptySupplier: SupplierRow = {
-  id: '',
-  name: '',
-  contact: '',
+const emptySupplier: SupplierDraft = {
+  id: null,
+  supplierType: 'N',
+  documentId: '',
+  firstName: '',
+  middleName: '',
+  firstSurname: '',
+  secondSurname: '',
+  businessName: '',
+  tradeName: '',
+  taxId: '',
   email: '',
   phone: '',
-  category: CATEGORY_OPTIONS[0]!,
-  leadTime: 7,
-  orders: 0,
-  active: true,
+  direction: '',
+  city: '',
 };
 
+// Convierte el texto vacío en null, como espera el backend.
+const orNull = (value: string) => (value.trim() ? value.trim() : null);
+
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Suppliers() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<SupplierRow[]>(initialSuppliers);
+  const [rows, setRows] = useState<SupplierListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('Todas');
+  const [typeFilter, setTypeFilter] = useState('Todos');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<SupplierRow>(emptySupplier);
+  const [draft, setDraft] = useState<SupplierDraft>(emptySupplier);
+
+  // Trae los proveedores desde GET /api/purchases/suppliers.
+  const loadSuppliers = useCallback(async () => {
+    try {
+      setError(null);
+      const page = await listSuppliers({ page: 1, pageSize: 100 });
+      setRows(page.items);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudieron cargar los proveedores.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // carga inicial de la tabla
+  useEffect(() => {
+    let cancelled = false;
+
+    listSuppliers({ page: 1, pageSize: 100 })
+      .then((page) => {
+        if (!cancelled) setRows(page.items);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setError(
+            caught instanceof Error ? caught.message : 'No se pudieron cargar los proveedores.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Proveedores que cumplen la búsqueda y los filtros activos.
   const filteredRows = useMemo(() => {
@@ -109,23 +152,18 @@ function Suppliers() {
       const matchesTerm =
         term.length === 0 ||
         row.name.toLowerCase().includes(term) ||
-        row.contact.toLowerCase().includes(term);
-      const matchesCategory =
-        categoryFilter === 'Todas' || row.category === categoryFilter;
+        (row.email ?? '').toLowerCase().includes(term);
+      const matchesType = typeFilter === 'Todos' || row.supplierType === typeFilter;
       const matchesStatus =
-        statusFilter === 'Todos' ||
-        (statusFilter === 'Activos' ? row.active : !row.active);
-      return matchesTerm && matchesCategory && matchesStatus;
+        statusFilter === 'Todos' || (statusFilter === 'Activos' ? row.active : !row.active);
+      return matchesTerm && matchesType && matchesStatus;
     });
-  }, [rows, search, categoryFilter, statusFilter]);
+  }, [rows, search, typeFilter, statusFilter]);
 
   // Indicadores de la parte superior.
   const activeCount = rows.filter((row) => row.active).length;
-  const averageLeadTime =
-    rows.length === 0
-      ? 0
-      : Math.round(rows.reduce((sum, row) => sum + row.leadTime, 0) / rows.length);
-  const coveredCategories = new Set(rows.map((row) => row.category)).size;
+  const personCount = rows.filter((row) => row.supplierType === 'N').length;
+  const companyCount = rows.filter((row) => row.supplierType === 'J').length;
 
   // Abre el formulario vacío para crear un proveedor.
   const handleCreate = () => {
@@ -133,29 +171,107 @@ function Suppliers() {
     openForm();
   };
 
-  // Abre el formulario con los datos del proveedor seleccionado.
-  const handleEdit = (row: SupplierRow) => {
-    setDraft({ ...row });
-    openForm();
+  // Abre el formulario con los datos del proveedor (solo empresas: el detalle
+  // no devuelve los nombres de una persona y enviarlos vacíos los borraría).
+  const handleEdit = async (row: SupplierListItem) => {
+    setError(null);
+
+    try {
+      const detail = await getSupplier(row.id);
+      setDraft({
+        ...emptySupplier,
+        id: detail.id,
+        supplierType: detail.supplierType,
+        documentId: detail.documentId ?? '',
+        businessName: detail.name,
+        tradeName: detail.tradeName ?? '',
+        taxId: detail.taxId ?? '',
+        email: detail.email ?? '',
+        phone: detail.phone ?? '',
+        direction: detail.direction ?? '',
+        city: detail.city ?? '',
+      });
+      openForm();
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudo cargar el proveedor.'
+      );
+    }
   };
 
-  // Guarda el borrador: reemplaza si existe o agrega uno nuevo.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
+  // Guarda el borrador: crea el proveedor o actualiza el existente.
+  const handleSave = async () => {
+    const isPerson = draft.supplierType === 'N';
+    const isComplete = isPerson
+      ? draft.firstName.trim() && draft.firstSurname.trim()
+      : draft.businessName.trim();
+
+    if (!isComplete || saving) return;
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const payload = isPerson
+        ? {
+            supplierType: 'N' as const,
+            documentId: orNull(draft.documentId),
+            firstName: draft.firstName.trim(),
+            middleName: orNull(draft.middleName),
+            firstSurname: draft.firstSurname.trim(),
+            secondSurname: orNull(draft.secondSurname),
+            email: orNull(draft.email),
+            phone: orNull(draft.phone),
+            direction: orNull(draft.direction),
+            city: orNull(draft.city),
+          }
+        : {
+            supplierType: 'J' as const,
+            documentId: orNull(draft.documentId),
+            businessName: draft.businessName.trim(),
+            tradeName: orNull(draft.tradeName),
+            taxId: orNull(draft.taxId),
+            email: orNull(draft.email),
+            phone: orNull(draft.phone),
+            direction: orNull(draft.direction),
+            city: orNull(draft.city),
+          };
+
+      if (draft.id === null) {
+        await createSupplier(payload);
+      } else {
+        await updateSupplier(draft.id, payload);
       }
-      return [{ ...draft, id: `sp-${Date.now()}` }, ...current];
-    });
-    closeForm();
+
+      closeForm();
+      await loadSuppliers();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo guardar el proveedor.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Quita el proveedor de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
+  // Borrado lógico: falla si el proveedor tiene órdenes abiertas.
+  const handleDelete = async (row: SupplierListItem) => {
+    setError(null);
+    try {
+      await deactivateSupplier(row.id);
+      await loadSuppliers();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'No se pudo desactivar el proveedor.'
+      );
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="suppliersPage">
@@ -167,13 +283,19 @@ function Suppliers() {
           </Text>
           <Title order={3}>Proveedores</Title>
           <Text size="sm" c="dimmed">
-            Contactos, giro y tiempo de entrega de cada proveedor.
+            Personas y empresas a las que se les levantan órdenes de compra.
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
           Nuevo proveedor
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="suppliersStats">
@@ -195,18 +317,18 @@ function Suppliers() {
         </Paper>
         <Paper className="suppliersStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Entrega promedio
+            Personas
           </Text>
           <Text fw={700} size="lg">
-            {averageLeadTime} días
+            {personCount}
           </Text>
         </Paper>
         <Paper className="suppliersStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Giros cubiertos
+            Empresas
           </Text>
           <Text fw={700} size="lg">
-            {coveredCategories}
+            {companyCount}
           </Text>
         </Paper>
       </div>
@@ -216,18 +338,18 @@ function Suppliers() {
         <Group className="suppliersFilters" gap="sm">
           <TextInput
             className="suppliersSearch"
-            placeholder="Buscar por proveedor o contacto"
+            placeholder="Buscar por proveedor o correo"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todas', ...CATEGORY_OPTIONS]}
-            value={categoryFilter}
-            onChange={(value) => setCategoryFilter(value ?? 'Todas')}
+            data={['Todos', ...TYPE_OPTIONS.map((type) => type.label)]}
+            value={typeFilter}
+            onChange={(value) => setTypeFilter(value ?? 'Todos')}
             allowDeselect={false}
             w={180}
-            aria-label="Filtrar por giro"
+            aria-label="Filtrar por tipo"
           />
           <Select
             data={['Todos', 'Activos', 'Inactivos']}
@@ -247,11 +369,9 @@ function Suppliers() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Proveedor</Table.Th>
-                <Table.Th>Contacto</Table.Th>
+                <Table.Th>Tipo</Table.Th>
+                <Table.Th>Documento</Table.Th>
                 <Table.Th>Teléfono</Table.Th>
-                <Table.Th>Giro</Table.Th>
-                <Table.Th>Entrega</Table.Th>
-                <Table.Th>Órdenes</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
               </Table.Tr>
@@ -264,18 +384,16 @@ function Suppliers() {
                       {row.name}
                     </Text>
                     <Text size="xs" c="dimmed">
-                      {row.email}
+                      {row.email ?? 'Sin correo'}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{row.contact}</Table.Td>
-                  <Table.Td>{row.phone}</Table.Td>
                   <Table.Td>
                     <Badge variant="outline" color="gray">
-                      {row.category}
+                      {row.supplierType === 'N' ? 'Persona' : 'Empresa'}
                     </Badge>
                   </Table.Td>
-                  <Table.Td>{row.leadTime} días</Table.Td>
-                  <Table.Td>{row.orders}</Table.Td>
+                  <Table.Td>{row.documentId ?? '—'}</Table.Td>
+                  <Table.Td>{row.phone ?? '—'}</Table.Td>
                   <Table.Td>
                     <Badge variant="light" color={row.active ? 'teal' : 'gray'}>
                       {row.active ? 'Activo' : 'Inactivo'}
@@ -283,19 +401,22 @@ function Suppliers() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
-                      <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Editar proveedor ${row.name}`}
-                        onClick={() => handleEdit(row)}
-                      >
-                        <IconPencil size={16} />
-                      </ActionIcon>
+                      {/* una persona no se edita: el detalle no devuelve sus nombres */}
+                      {row.supplierType === 'J' && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Editar proveedor ${row.name}`}
+                          onClick={() => void handleEdit(row)}
+                        >
+                          <IconPencil size={16} />
+                        </ActionIcon>
+                      )}
                       <ActionIcon
                         variant="subtle"
                         color="red"
-                        aria-label={`Eliminar proveedor ${row.name}`}
-                        onClick={() => handleDelete(row.id)}
+                        aria-label={`Desactivar proveedor ${row.name}`}
+                        onClick={() => void handleDelete(row)}
                       >
                         <IconTrash size={16} />
                       </ActionIcon>
@@ -305,7 +426,7 @@ function Suppliers() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={8}>
+                  <Table.Td colSpan={6}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay proveedores con esos filtros.
                     </Text>
@@ -321,25 +442,106 @@ function Suppliers() {
       <Modal
         opened={formOpened}
         onClose={closeForm}
-        title={draft.id ? 'Editar proveedor' : 'Nuevo proveedor'}
+        title={draft.id ? `Editar proveedor` : 'Nuevo proveedor'}
         centered
       >
         <Stack gap="sm">
-          <TextInput
-            label="Nombre"
-            placeholder="Razón social del proveedor"
-            value={draft.name}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, name: event.currentTarget.value }))
+          <Select
+            label="Tipo"
+            description={draft.id ? 'El tipo no se cambia al editar' : undefined}
+            data={TYPE_OPTIONS}
+            value={draft.supplierType}
+            onChange={(value) =>
+              setDraft((current) => ({
+                ...current,
+                supplierType: (value as SupplierTypeCode) ?? 'N',
+              }))
             }
+            allowDeselect={false}
+            disabled={draft.id !== null}
           />
+
+          {draft.supplierType === 'N' ? (
+            <>
+              <TextInput
+                label="Documento de identidad"
+                value={draft.documentId}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, documentId: event.currentTarget.value }))
+                }
+              />
+              <Group grow>
+                <TextInput
+                  label="Primer nombre"
+                  value={draft.firstName}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, firstName: event.currentTarget.value }))
+                  }
+                />
+                <TextInput
+                  label="Segundo nombre"
+                  value={draft.middleName}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, middleName: event.currentTarget.value }))
+                  }
+                />
+              </Group>
+              <Group grow>
+                <TextInput
+                  label="Primer apellido"
+                  value={draft.firstSurname}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, firstSurname: event.currentTarget.value }))
+                  }
+                />
+                <TextInput
+                  label="Segundo apellido"
+                  value={draft.secondSurname}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      secondSurname: event.currentTarget.value,
+                    }))
+                  }
+                />
+              </Group>
+            </>
+          ) : (
+            <>
+              <TextInput
+                label="Razón social"
+                placeholder="Nombre legal de la empresa"
+                value={draft.businessName}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, businessName: event.currentTarget.value }))
+                }
+              />
+              <Group grow>
+                <TextInput
+                  label="Nombre comercial"
+                  value={draft.tradeName}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, tradeName: event.currentTarget.value }))
+                  }
+                />
+                <TextInput
+                  label="RTN"
+                  value={draft.taxId}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, taxId: event.currentTarget.value }))
+                  }
+                />
+              </Group>
+            </>
+          )}
+
           <Group grow>
             <TextInput
-              label="Contacto"
-              placeholder="Nombre de la persona"
-              value={draft.contact}
+              label="Correo"
+              type="email"
+              value={draft.email}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, contact: event.currentTarget.value }))
+                setDraft((current) => ({ ...current, email: event.currentTarget.value }))
               }
             />
             <TextInput
@@ -350,46 +552,36 @@ function Suppliers() {
               }
             />
           </Group>
-          <TextInput
-            label="Correo"
-            type="email"
-            value={draft.email}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, email: event.currentTarget.value }))
-            }
-          />
           <Group grow>
-            <Select
-              label="Giro"
-              data={CATEGORY_OPTIONS}
-              value={draft.category}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, category: value ?? CATEGORY_OPTIONS[0]! }))
+            <TextInput
+              label="Dirección"
+              value={draft.direction}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, direction: event.currentTarget.value }))
               }
-              allowDeselect={false}
             />
-            <NumberInput
-              label="Días de entrega"
-              min={1}
-              leftSection={<IconTruckDelivery size={16} />}
-              value={draft.leadTime}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, leadTime: toNumber(value) }))
+            <TextInput
+              label="Ciudad"
+              value={draft.city}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, city: event.currentTarget.value }))
               }
             />
           </Group>
-          <Switch
-            label="Proveedor activo"
-            checked={draft.active}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, active: event.currentTarget.checked }))
-            }
-          />
+
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button
+              onClick={() => void handleSave()}
+              loading={saving}
+              disabled={
+                draft.supplierType === 'N'
+                  ? !draft.firstName.trim() || !draft.firstSurname.trim()
+                  : !draft.businessName.trim()
+              }
+            >
               Guardar
             </Button>
           </Group>
