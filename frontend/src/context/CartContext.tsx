@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAuth } from "../hooks/authHook";
+import { shopImageUrl } from "../utils/shopProduct";
 import {
   abandonCart,
   addCartItem,
@@ -32,8 +33,6 @@ import {
 /** Una línea del carrito: una variante (talla + color) con su cantidad. */
 export type CartLine = {
   id: number; // id de la línea del carrito en el backend
-  variantId: number; // clotheVariantId
-  sku: string;
   name: string;
   size: string;
   color: string;
@@ -65,15 +64,12 @@ const messageOf = (error: unknown) =>
 /** Convierte la línea del backend en la línea que usan las vistas. */
 const toLine = (item: CartItemDto): CartLine => ({
   id: item.id,
-  variantId: item.clotheVariantId,
-  sku: item.sku,
   name: item.clotheName,
   size: item.sizeName,
   color: item.colorName,
   price: item.unitPrice,
   quantity: item.quantity,
-  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
-  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
+  image: shopImageUrl(item.imageUrl),
 });
 
 /* ---------- provider ---------- */

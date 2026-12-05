@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
 import { IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
-import { useCart } from "../../../context/CartContext";
-import { useAuth } from "../../../hooks/authHook";
+import { useAddToCart } from "../../../hooks/useAddToCart";
 import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
 import {
   getCatalog,
   getCatalogFilters,
-  getClothe,
   type CatalogFilters,
   type ClotheListItem,
 } from "../../../services/shopService";
+import { toCardProduct } from "../../../utils/shopProduct";
 import "./catalog.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
@@ -33,18 +31,6 @@ const priceStepFor = (min: number, max: number) => {
   const span = Math.round(max - min);
   return [50, 25, 10, 5, 1].find((step) => span % step === 0) ?? 1;
 };
-
-/** Convierte la prenda del API en el producto que pinta la tarjeta. */
-const toProduct = (item: ClotheListItem): Product => ({
-  id: item.id,
-  name: item.name,
-  price: item.priceFrom,
-  category: item.clotheType,
-  // el listado no trae variantes: colores y tallas se ven en el detalle
-  colors: [],
-  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
-  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
-});
 
 /* ===================================
    SECCIÓN COLAPSABLE DE FILTROS
@@ -78,15 +64,10 @@ function Catalog() {
   // estado de carga inicial mientras llegan los datos
   const isLoading = usePageLoading();
 
-  const { addVariant } = useCart();
-  const { isAuthenticated } = useAuth();
-  const navigate = useNavigate();
+  const { addProduct, pendingId } = useAddToCart();
 
-  // id de la prenda que se está agregando y aviso del carrito
-  const [addingId, setAddingId] = useState<number | null>(null);
-  const [cartMessage, setCartMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(
-    null
-  );
+  // aviso del carrito: agregado o error del backend
+  const [cartMessage, setCartMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // en pantallas chicas los filtros arrancan ocultos
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -216,43 +197,14 @@ function Catalog() {
     resetList();
   };
 
-  // agrega al carrito la primera variante con existencia (talla + color reales)
+  // agrega al carrito y muestra el aviso que devuelve el intento
   const addToCart = async (product: Product) => {
-    // el carrito es del cliente: sin sesión se pide iniciar y se vuelve aquí
-    if (!isAuthenticated) {
-      navigate("/login", { state: { redirectTo: "/shop/catalog" } });
-      return;
-    }
-
-    setAddingId(product.id);
     setCartMessage(null);
 
-    try {
-      // el listado no trae variantes: se piden al detalle de la prenda
-      const detail = await getClothe(product.id);
-      const variant = detail.variants.find((item) => item.available > 0);
+    const outcome = await addProduct(product, "/shop/catalog");
+    if (outcome.kind === "redirect") return;
 
-      if (!variant) {
-        setCartMessage({
-          kind: "error",
-          text: `${detail.name} no tiene tallas con existencia.`,
-        });
-        return;
-      }
-
-      await addVariant(variant.id, 1);
-      setCartMessage({
-        kind: "ok",
-        text: `Agregado: ${detail.name} (${variant.sizeName} · ${variant.colorName}).`,
-      });
-    } catch (error: unknown) {
-      setCartMessage({
-        kind: "error",
-        text: error instanceof Error ? error.message : "No se pudo agregar al carrito.",
-      });
-    } finally {
-      setAddingId(null);
-    }
+    setCartMessage({ kind: outcome.kind, text: outcome.text });
   };
 
   // precios reales del catálogo; mientras no llegan, los deslizadores están quietos
@@ -270,7 +222,7 @@ function Catalog() {
 
   // productos de la página ya ordenados (el backend no recibe el orden)
   const visibleProducts = useMemo(() => {
-    const products = items.map(toProduct);
+    const products = items.map(toCardProduct);
 
     if (sortOrder === "price-asc") return [...products].sort((a, b) => a.price - b.price);
     if (sortOrder === "price-desc") return [...products].sort((a, b) => b.price - a.price);
@@ -516,7 +468,7 @@ function Catalog() {
               </div>
             ) : visibleProducts.length > 0 ? (
               <>
-                <div className="products-grid" aria-busy={addingId !== null}>
+                <div className="products-grid" aria-busy={pendingId !== null}>
                   {visibleProducts.map((product) => (
                     <ProductCard
                       key={product.id}

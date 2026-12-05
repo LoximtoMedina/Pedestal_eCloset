@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
+import { useAddToCart } from "../../../hooks/useAddToCart";
 import { useAuth } from "../../../hooks/authHook";
 import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
 import {
@@ -27,6 +28,7 @@ import {
   type Variant,
 } from "../../../services/shopService";
 import { formatPrice } from "../../../utils/formatoPrecio";
+import { shopImageUrl, toCardProduct } from "../../../utils/shopProduct";
 import "./productDetail.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
@@ -165,16 +167,6 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   );
 }
 
-/** Convierte la prenda del listado en la tarjeta de "relacionados". */
-const toCardProduct = (item: ClotheListItem): Product => ({
-  id: item.id,
-  name: item.name,
-  price: item.priceFrom,
-  category: item.clotheType,
-  colors: [],
-  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
-});
-
 /* ===================================
    CONTENIDO DEL PRODUCTO
    (se vuelve a crear desde cero cuando cambia el producto, por el `key` de abajo)
@@ -184,15 +176,15 @@ function ProductDetailView({ product }: { product: ClotheDetail }) {
   const navigate = useNavigate();
   const { addVariant } = useCart();
   const { isAuthenticated } = useAuth();
+  const { addProduct } = useAddToCart();
 
   // enlace al carrito en el header, igual que en el catálogo
   useShopHeaderItems();
 
-  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
-  const images = useMemo(
-    () => (product.imageUrl && /^https?:\/\//i.test(product.imageUrl) ? [product.imageUrl] : []),
-    [product.imageUrl]
-  );
+  const images = useMemo(() => {
+    const image = shopImageUrl(product.imageUrl);
+    return image ? [image] : [];
+  }, [product.imageUrl]);
 
   /* ---------- colores y tallas reales de las variantes ---------- */
   const colors = useMemo(() => {
@@ -331,31 +323,10 @@ function ProductDetailView({ product }: { product: ClotheDetail }) {
 
   // agregar desde una tarjeta de "relacionados": misma regla que el catálogo
   const addFromCard = async (cardProduct: Product) => {
-    if (!isAuthenticated) {
-      navigate("/login", { state: { redirectTo: `${DETAIL_ROUTE}/${cardProduct.id}` } });
-      return;
-    }
+    const outcome = await addProduct(cardProduct, `${DETAIL_ROUTE}/${cardProduct.id}`);
+    if (outcome.kind === "redirect") return;
 
-    try {
-      const detail = await getClothe(cardProduct.id);
-      const firstAvailable = detail.variants.find((item) => item.available > 0);
-
-      if (!firstAvailable) {
-        setStatus({ kind: "error", text: `${detail.name} no tiene tallas con existencia.` });
-        return;
-      }
-
-      await addVariant(firstAvailable.id, 1);
-      setStatus({
-        kind: "ok",
-        text: `Agregado: ${detail.name} (${firstAvailable.sizeName} · ${firstAvailable.colorName}).`,
-      });
-    } catch (error: unknown) {
-      setStatus({
-        kind: "error",
-        text: error instanceof Error ? error.message : "No se pudo agregar al carrito.",
-      });
-    }
+    setStatus({ kind: outcome.kind, text: outcome.text });
   };
 
   // lleva al cliente a la sección "Contáctanos" del home
