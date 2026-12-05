@@ -29,7 +29,8 @@
 .catalog-container {
     width: 90%;
     max-width: 1400px;
-    margin: 0 auto;
+    /* aire respecto al hero y al pie: antes lo daba la miga de pan */
+    margin: 3rem auto;
 }
 
 /* ===================================
