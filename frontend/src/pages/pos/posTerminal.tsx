@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Divider,
@@ -8,7 +9,7 @@ import {
   Group,
   Modal,
   NumberInput,
-  SegmentedControl,
+  Paper,
   Select,
   Stack,
   Table,
@@ -19,10 +20,10 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import {
+  IconAlertCircle,
+  IconCash,
   IconCheck,
-  IconDiscount2,
   IconHistory,
-  IconNote,
   IconPlus,
   IconReceipt,
   IconSearch,
@@ -30,244 +31,305 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import { useViewportType } from '../../hooks/useViewportType';
+import { formatPrice } from '../../utils/formatoPrecio';
+import { listStores } from '../../services/adminService';
+import {
+  closeShift,
+  getCurrentShift,
+  listBills,
+  listRegisters,
+  openShift,
+  searchCustomers,
+  searchProducts,
+  type CashRegister,
+  type PosCustomer,
+  type PosProduct,
+  type PosReceipt,
+  type ShiftSummary,
+} from '../../services/posService';
 import './posTerminal.css';
 
-interface CustomerProfile {
-  id: string;
-  name: string;
-  tier: string;
-  storeCredit: number;
-  points: number;
-  visits: number;
-}
-
-interface PosProduct {
-  id: string;
-  code: string;
-  name: string;
-  category: string;
-  size: string;
-  price: number;
-  image: string;
-}
+/* ==========================================================================
+   TIPOS DE LA VENTA EN CURSO
+   El cobro no está conectado: falta el endpoint que liste los métodos de pago
+   (el backend exige PaymentMethodId), así que la venta se arma pero no se cierra.
+=========================================================================== */
 
 interface SaleItem {
-  product: PosProduct;
+  variantId: number;
+  sku: string;
+  name: string;
+  size: string;
+  color: string;
+  price: number;
   qty: number;
 }
 
-const customers: CustomerProfile[] = [
-  {
-    id: 'c-1',
-    name: 'Valeria Mendoza',
-    tier: 'Cliente eCloset',
-    storeCredit: 0,
-    points: 420,
-    visits: 19,
-  },
-  {
-    id: 'c-2',
-    name: 'Sofía Castellanos',
-    tier: 'VIP Pedestal',
-    storeCredit: 250,
-    points: 890,
-    visits: 34,
-  },
-  {
-    id: 'c-3',
-    name: 'Mostrador General',
-    tier: 'Cliente ocasional',
-    storeCredit: 0,
-    points: 0,
-    visits: 1,
-  },
-];
+// Mensaje legible de cualquier error del cliente HTTP.
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message.trim() ? error.message : fallback;
 
-const quickProducts: PosProduct[] = [
-  {
-    id: 'pr-1',
-    code: '0013',
-    name: 'Jeans Clásicos Rectos',
-    category: 'Pantalones',
-    size: 'M',
-    price: 850,
-    image:
-      'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-2',
-    code: '101',
-    name: 'Vestido Largo Carmesí',
-    category: 'Vestidos',
-    size: 'S',
-    price: 1250,
-    image:
-      'https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-3',
-    code: '104',
-    name: 'Camisa Lino Urbano',
-    category: 'Camisas',
-    size: 'M',
-    price: 620,
-    image:
-      'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-4',
-    code: '108',
-    name: 'Top Básico Lima',
-    category: 'Camisas',
-    size: 'S',
-    price: 420,
-    image:
-      'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-5',
-    code: '112',
-    name: 'Falda Midi Arena',
-    category: 'Vestidos',
-    size: 'M',
-    price: 940,
-    image:
-      'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-6',
-    code: '115',
-    name: 'Pantalón Sastre Marfil',
-    category: 'Pantalones',
-    size: 'L',
-    price: 790,
-    image:
-      'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=300&q=80',
-  },
-  {
-    id: 'pr-7',
-    code: '119',
-    name: 'Jogger Entallado Negro',
-    category: 'Pantalones',
-    size: 'M',
-    price: 740,
-    image:
-      'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?auto=format&fit=crop&w=300&q=80',
-  },
-];
-
-const TAX_RATE = 0.15;
-
-function formatCurrency(value: number): string {
-  return `L ${value.toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+// Fecha y hora cortas para el historial.
+const formatDateTime = (value: string) => {
+  const date = new Date(value);
+  return `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()} ${date
+    .getHours()
+    .toString()
+    .padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+};
 
 function PosTerminal() {
   const viewport = useViewportType();
   const isCompact = viewport === 'mobile' || viewport === 'tablet';
 
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(customers[0].id);
-  const [productQuery, setProductQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('Todas');
-  const [items, setItems] = useState<SaleItem[]>([
-    { product: quickProducts[1], qty: 1 },
-    { product: quickProducts[0], qty: 1 },
-  ]);
-  const [discountPct, setDiscountPct] = useState<number>(0);
-  const [note, setNote] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<string>('Tarjeta');
-  const [recentTickets, setRecentTickets] = useState<string[]>([]);
+  // tienda activa del POS (el backend la resuelve del token si no se envía)
+  const [stores, setStores] = useState<{ value: string; label: string }[]>([]);
+  const [storeId, setStoreId] = useState<string | null>(null);
 
-  const [payModalOpened, { open: openPayModal, close: closePayModal }] = useDisclosure(false);
+  // turno de caja
+  const [shift, setShift] = useState<ShiftSummary | null>(null);
+  const [registers, setRegisters] = useState<CashRegister[]>([]);
+  const [shiftError, setShiftError] = useState<string | null>(null);
+  // el turno exige que la sesión tenga empleado; el admin no lo tiene
+  const [shiftBlocked, setShiftBlocked] = useState<string | null>(null);
+  const [workingShift, setWorkingShift] = useState(false);
+
+  // búsqueda de productos
+  const [productQuery, setProductQuery] = useState('');
+  const [products, setProducts] = useState<PosProduct[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // búsqueda de clientes
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [customers, setCustomers] = useState<PosCustomer[]>([]);
+  const [customer, setCustomer] = useState<PosCustomer | null>(null);
+
+  // venta en curso
+  const [items, setItems] = useState<SaleItem[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // historial de facturas
+  const [bills, setBills] = useState<PosReceipt[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const [shiftModalOpened, { open: openShiftModal, close: closeShiftModal }] =
+    useDisclosure(false);
+  const [historyOpened, { open: openHistory, close: closeHistory }] = useDisclosure(false);
   const [mobileTicketOpened, { open: openMobileTicket, close: closeMobileTicket }] =
     useDisclosure(false);
 
-  const currentCustomer = useMemo(
-    () => customers.find((c) => c.id === selectedCustomerId) ?? customers[0],
-    [selectedCustomerId]
+  // monto con el que se abre o cierra la caja
+  const [cashAmount, setCashAmount] = useState(0);
+  const [pickedRegister, setPickedRegister] = useState<string | null>(null);
+
+  const storeParam = storeId ? Number(storeId) : undefined;
+
+  // productos de la tienda: se piden al abrir y con cada búsqueda
+  const loadProducts = useCallback(
+    async (term: string) => {
+      setSearching(true);
+      try {
+        setProducts(await searchProducts(term, storeParam));
+      } catch (error: unknown) {
+        setNotice(messageOf(error, 'No se pudieron buscar productos.'));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [storeParam]
   );
 
-  const categories = useMemo(
-    () => ['Todas', ...Array.from(new Set(quickProducts.map((p) => p.category)))],
-    []
-  );
+  // tiendas (solo si el rol puede listarlas), cajas y turno actual
+  useEffect(() => {
+    let cancelled = false;
 
-  const visibleProducts = useMemo(() => {
-    const q = productQuery.trim().toLowerCase();
-    return quickProducts.filter((item) => {
-      const catMatch = activeCategory === 'Todas' || item.category === activeCategory;
-      const searchMatch =
-        q.length === 0 ||
-        item.name.toLowerCase().includes(q) ||
-        item.code.toLowerCase().includes(q);
-      return catMatch && searchMatch;
-    });
-  }, [productQuery, activeCategory]);
+    listStores({ page: 1, pageSize: 100 })
+      .then((page) => {
+        if (cancelled) return;
+        setStores(page.items.map((store) => ({ value: String(store.id), label: store.name })));
+      })
+      .catch(() => {
+        // sin permiso de administración el POS usa la tienda del token
+      });
 
+    listRegisters()
+      .then((rows) => {
+        if (!cancelled) setRegisters(rows);
+      })
+      .catch(() => {
+        // las cajas se piden al abrir el turno si aquí falla
+      });
+
+    getCurrentShift()
+      .then((current) => {
+        if (!cancelled) setShift(current);
+      })
+      .catch((error: unknown) => {
+        // el backend pide el claim employeeId para consultar el turno
+        if (!cancelled) setShiftBlocked(messageOf(error, 'No se pudo consultar el turno.'));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // al cambiar de tienda se refrescan los productos
+  useEffect(() => {
+    let cancelled = false;
+
+    searchProducts('', storeParam)
+      .then((rows) => {
+        if (!cancelled) {
+          setProducts(rows);
+          setNotice(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setNotice(messageOf(error, 'No se pudieron cargar los productos.'));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storeParam]);
+
+  // clientes que coinciden con lo escrito
+  const runCustomerSearch = async () => {
+    try {
+      setCustomers(await searchCustomers(customerQuery.trim()));
+    } catch (error: unknown) {
+      setNotice(messageOf(error, 'No se pudieron buscar clientes.'));
+    }
+  };
+
+  // agrega la variante a la venta (suma si ya está)
   const handleAddProduct = (product: PosProduct) => {
-    setItems((prev) => {
-      const found = prev.find((row) => row.product.id === product.id);
+    setNotice(null);
+
+    setItems((current) => {
+      const found = current.find((row) => row.variantId === product.clotheVariantId);
+
       if (found) {
-        return prev.map((row) =>
-          row.product.id === product.id ? { ...row, qty: row.qty + 1 } : row
+        if (found.qty >= product.availableStock) return current;
+        return current.map((row) =>
+          row.variantId === product.clotheVariantId ? { ...row, qty: row.qty + 1 } : row
         );
       }
-      return [...prev, { product, qty: 1 }];
+
+      if (product.availableStock < 1) return current;
+
+      return [
+        ...current,
+        {
+          variantId: product.clotheVariantId,
+          sku: product.sku,
+          name: product.clotheName,
+          size: product.sizeName ?? '—',
+          color: product.colorName ?? '—',
+          price: product.unitPrice,
+          qty: 1,
+        },
+      ];
     });
   };
 
-  const handleRemoveRow = (productId: string) => {
-    setItems((prev) => prev.filter((row) => row.product.id !== productId));
+  const handleRemoveRow = (variantId: number) => {
+    setItems((current) => current.filter((row) => row.variantId !== variantId));
   };
 
   const handleNewSale = () => {
     setItems([]);
-    setDiscountPct(0);
-    setNote('');
+    setCustomer(null);
+    setNotice(null);
   };
 
-  const grossTotal = useMemo(
-    () => items.reduce((acc, row) => acc + row.product.price * row.qty, 0),
+  const subtotal = useMemo(
+    () => items.reduce((sum, row) => sum + row.price * row.qty, 0),
     [items]
   );
 
-  const discountValue = useMemo(
-    () => (grossTotal * Math.min(Math.max(discountPct, 0), 100)) / 100,
-    [grossTotal, discountPct]
-  );
+  // abre el turno con la caja elegida y el monto inicial
+  const handleOpenShift = async () => {
+    if (!pickedRegister) return;
 
-  const totalWithDiscount = Math.max(grossTotal - discountValue, 0);
-  const netAmount = totalWithDiscount / (1 + TAX_RATE);
-  const taxAmount = totalWithDiscount - netAmount;
+    setWorkingShift(true);
+    setShiftError(null);
 
-  const confirmSale = () => {
-    const code = `ECL-${Date.now().toString().slice(-5)}`;
-    setRecentTickets((prev) => [code, ...prev.slice(0, 4)]);
-    setItems([]);
-    setDiscountPct(0);
-    setNote('');
-    closePayModal();
-    closeMobileTicket();
+    try {
+      const opened = await openShift({
+        cashRegisterId: Number(pickedRegister),
+        openingAmount: cashAmount,
+      });
+      setShift(opened);
+      closeShiftModal();
+      notifications.show({
+        title: 'Turno abierto',
+        message: `${opened.cashRegisterName} · ${formatPrice(opened.openingAmount)}`,
+        color: 'teal',
+        icon: <IconCheck size={16} />,
+      });
+    } catch (error: unknown) {
+      setShiftError(messageOf(error, 'No se pudo abrir el turno.'));
+    } finally {
+      setWorkingShift(false);
+    }
+  };
 
-    notifications.show({
-      title: `Venta completada · ${code}`,
-      message: `Cobrado ${formatCurrency(totalWithDiscount)} (${paymentMethod}).`,
-      color: 'dark',
-      icon: <IconCheck size={16} />,
-    });
+  // cierra el turno abierto con el efectivo contado
+  const handleCloseShift = async () => {
+    if (!shift) return;
+
+    setWorkingShift(true);
+    setShiftError(null);
+
+    try {
+      const closed = await closeShift(shift.cashShiftId, { closingAmount: cashAmount });
+      setShift(null);
+      closeShiftModal();
+      notifications.show({
+        title: 'Turno cerrado',
+        message: `Efectivo esperado ${formatPrice(closed.expectedCash)} · diferencia ${
+          closed.cashDifference === null ? '—' : formatPrice(closed.cashDifference)
+        }`,
+        color: 'dark',
+      });
+    } catch (error: unknown) {
+      setShiftError(messageOf(error, 'No se pudo cerrar el turno.'));
+    } finally {
+      setWorkingShift(false);
+    }
+  };
+
+  // historial de facturas de la tienda
+  const loadBills = async () => {
+    setHistoryError(null);
+
+    try {
+      setBills(await listBills(storeParam));
+    } catch (error: unknown) {
+      setHistoryError(messageOf(error, 'No se pudo cargar el historial.'));
+    }
   };
 
   const leftTicketColumn = (
     <div className="pedestalPosLeftPanel">
       {/* Buscador de Cliente y Producto */}
       <div className="pedestalPosSearchRow">
-        <Select
-          aria-label="Seleccionar cliente"
+        <TextInput
+          aria-label="Buscar cliente"
+          placeholder="Cliente: documento, nombre o correo"
           leftSection={<IconUser size={16} />}
-          data={customers.map((c) => ({ value: c.id, label: c.name }))}
-          value={selectedCustomerId}
-          onChange={(val) => setSelectedCustomerId(val ?? customers[0].id)}
-          searchable
+          value={customerQuery}
+          onChange={(event) => setCustomerQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void runCustomerSearch();
+          }}
+          rightSection={
+            <ActionIcon variant="subtle" aria-label="Buscar cliente" onClick={() => void runCustomerSearch()}>
+              <IconSearch size={16} />
+            </ActionIcon>
+          }
           className="pedestalPosCustomerSelect"
         />
 
@@ -275,12 +337,25 @@ function PosTerminal() {
           placeholder="Buscar producto o código"
           leftSection={<IconSearch size={16} />}
           value={productQuery}
-          onChange={(e) => setProductQuery(e.currentTarget.value)}
+          onChange={(event) => setProductQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void loadProducts(productQuery);
+          }}
+          rightSection={
+            <ActionIcon
+              variant="subtle"
+              aria-label="Buscar producto"
+              loading={searching}
+              onClick={() => void loadProducts(productQuery)}
+            >
+              <IconSearch size={16} />
+            </ActionIcon>
+          }
           className="pedestalPosProductSearch"
         />
       </div>
 
-      {/* Tarjeta de Cliente y Métricas */}
+      {/* Cliente elegido, con los datos que devuelve el backend */}
       <div className="pedestalPosCustomerCard">
         <div className="pedestalPosCustomerTop">
           <div className="pedestalPosAvatar">
@@ -288,10 +363,10 @@ function PosTerminal() {
           </div>
           <div>
             <Title order={4} className="pedestalPosCustomerName">
-              {currentCustomer.name}
+              {customer?.fullName ?? 'Consumidor final'}
             </Title>
             <Text size="xs" c="dimmed">
-              {currentCustomer.tier}
+              {customer ? (customer.documentId ?? 'Sin documento') : 'Sin cliente asociado'}
             </Text>
           </div>
         </div>
@@ -299,39 +374,51 @@ function PosTerminal() {
         <div className="pedestalPosCustomerStats">
           <div>
             <Text size="10px" fw={700} c="dimmed" className="pedestalPosStatLabel">
-              SALDO
+              CORREO
             </Text>
-            <Text fw={700} size="sm">
-              {formatCurrency(currentCustomer.storeCredit)}
-            </Text>
-          </div>
-          <div>
-            <Text size="10px" fw={700} c="dimmed" className="pedestalPosStatLabel">
-              PUNTOS
-            </Text>
-            <Text fw={700} size="sm">
-              {currentCustomer.points}
+            <Text fw={700} size="xs">
+              {customer?.email ?? '—'}
             </Text>
           </div>
           <div>
             <Text size="10px" fw={700} c="dimmed" className="pedestalPosStatLabel">
-              VISITAS
+              TELÉFONO
             </Text>
-            <Text fw={700} size="sm">
-              {currentCustomer.visits}
+            <Text fw={700} size="xs">
+              {customer?.phone ?? '—'}
+            </Text>
+          </div>
+          <div>
+            <Text size="10px" fw={700} c="dimmed" className="pedestalPosStatLabel">
+              RESULTADOS
+            </Text>
+            <Text fw={700} size="xs">
+              {customers.length}
             </Text>
           </div>
         </div>
 
-        <div className="pedestalPosCustomerTabs">
-          <Button variant="filled" size="xs" className="pedestalPosTabActive">
-            Orden
-          </Button>
-          <Button variant="default" size="xs" className="pedestalPosTabNeutral">
-            Historial
-          </Button>
-        </div>
+        <Select
+          aria-label="Elegir cliente de los resultados"
+          placeholder="Elige un cliente de la búsqueda"
+          data={customers.map((row) => ({
+            value: String(row.personId),
+            label: `${row.fullName}${row.documentId ? ` · ${row.documentId}` : ''}`,
+          }))}
+          value={customer ? String(customer.personId) : null}
+          onChange={(value) =>
+            setCustomer(customers.find((row) => String(row.personId) === value) ?? null)
+          }
+          searchable
+          clearable
+        />
       </div>
+
+      {notice && (
+        <Text size="xs" c="red" mb={6} role="alert">
+          {notice}
+        </Text>
+      )}
 
       {/* Tabla de artículos en la venta */}
       <div className="pedestalPosLinesWrapper">
@@ -339,7 +426,7 @@ function PosTerminal() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th>Prenda</Table.Th>
-              <Table.Th>Código</Table.Th>
+              <Table.Th>SKU</Table.Th>
               <Table.Th ta="center">Cant.</Table.Th>
               <Table.Th ta="right">Precio</Table.Th>
               <Table.Th w={32} />
@@ -356,15 +443,18 @@ function PosTerminal() {
               </Table.Tr>
             ) : (
               items.map((row) => (
-                <Table.Tr key={row.product.id}>
+                <Table.Tr key={row.variantId}>
                   <Table.Td>
                     <Text size="xs" fw={600} lineClamp={1}>
-                      {row.product.name}
+                      {row.name}
+                    </Text>
+                    <Text size="10px" c="dimmed">
+                      {row.size} · {row.color}
                     </Text>
                   </Table.Td>
                   <Table.Td>
                     <Text size="xs" c="dimmed">
-                      {row.product.code}
+                      {row.sku}
                     </Text>
                   </Table.Td>
                   <Table.Td ta="center">
@@ -374,7 +464,7 @@ function PosTerminal() {
                   </Table.Td>
                   <Table.Td ta="right">
                     <Text size="xs" fw={700}>
-                      {formatCurrency(row.product.price * row.qty)}
+                      {formatPrice(row.price * row.qty)}
                     </Text>
                   </Table.Td>
                   <Table.Td>
@@ -382,8 +472,8 @@ function PosTerminal() {
                       size="xs"
                       variant="subtle"
                       color="red"
-                      aria-label="Quitar artículo"
-                      onClick={() => handleRemoveRow(row.product.id)}
+                      aria-label={`Quitar ${row.sku}`}
+                      onClick={() => handleRemoveRow(row.variantId)}
                     >
                       <IconTrash size={13} />
                     </ActionIcon>
@@ -395,94 +485,54 @@ function PosTerminal() {
         </Table>
       </div>
 
-      {note && (
-        <Text size="xs" c="dimmed" mt="xs">
-          Nota: {note}
-        </Text>
-      )}
-
       {/* Totales inferiores */}
       <div className="pedestalPosSummaryBox">
         <Group justify="space-between" align="baseline">
           <Text fw={800} size="lg" className="pedestalPosTotalHeading">
-            TOTAL
+            SUBTOTAL
           </Text>
           <Text fw={800} size="xl" className="pedestalPosTotalValue">
-            {formatCurrency(totalWithDiscount)}
+            {formatPrice(subtotal)}
           </Text>
         </Group>
 
-        <Group justify="space-between" mt={6}>
-          <Text size="xs" fw={600} c="dimmed">
-            ISV ({Math.round(TAX_RATE * 100)}%)
-          </Text>
-          <Text size="xs" fw={600}>
-            {formatCurrency(taxAmount)}
-          </Text>
-        </Group>
-
-        <Group justify="space-between" mt={4}>
-          <Text size="xs" fw={600} c="dimmed">
-            NETO
-          </Text>
-          <Text size="xs" fw={600}>
-            {formatCurrency(netAmount)}
-          </Text>
-        </Group>
+        <Text size="xs" c="dimmed" mt={6}>
+          El impuesto, los descuentos y el cupón los calcula el servidor al cobrar.
+        </Text>
       </div>
     </div>
   );
 
   const rightPadColumn = (
     <div className="pedestalPosRightPanel">
-      {/* Categorías rápidas */}
-      <div className="pedestalPosCategoryRow">
-        <ActionIcon
-          size="lg"
-          radius="sm"
-          aria-label="Nueva venta rápida"
-          onClick={handleNewSale}
-          className="pedestalPosLavenderTileBtn"
-        >
-          <IconPlus size={18} />
-        </ActionIcon>
-
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setActiveCategory(cat)}
-            className={`pedestalPosCategoryTile ${
-              activeCategory === cat ? 'pedestalPosCategoryTile--active' : ''
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
-
-      {/* Cuadrícula de prendas visuales */}
+      {/* Cuadrícula de variantes con existencia */}
       <div className="pedestalPosQuickGrid">
-        {visibleProducts.map((product) => (
-          <button
-            key={product.id}
-            type="button"
-            onClick={() => handleAddProduct(product)}
-            className="pedestalPosProductTile"
-          >
-            <img
-              src={product.image}
-              alt={product.name}
-              className="pedestalPosProductImg"
-            />
-            <span className="pedestalPosProductPriceTag">
-              {formatCurrency(product.price)}
-            </span>
-          </button>
-        ))}
+        {products.length === 0 ? (
+          <Text size="xs" c="dimmed" py="lg">
+            {searching ? 'Buscando prendas…' : 'No hay prendas para esta búsqueda.'}
+          </Text>
+        ) : (
+          products.slice(0, 24).map((product) => (
+            <button
+              key={product.clotheVariantId}
+              type="button"
+              onClick={() => handleAddProduct(product)}
+              className="pedestalPosProductTile"
+              title={`${product.clotheName} · ${product.sizeName ?? ''} ${
+                product.colorName ?? ''
+              } · stock ${product.availableStock}`}
+              disabled={product.availableStock < 1}
+            >
+              <span className="pedestalPosProductImg">
+                {product.clotheName.slice(0, 2).toUpperCase()}
+              </span>
+              <span className="pedestalPosProductPriceTag">{formatPrice(product.unitPrice)}</span>
+            </button>
+          ))
+        )}
       </div>
 
-      {/* Botonera operativa (estilo cuadrícula de funciones) */}
+      {/* Botonera operativa */}
       <div className="pedestalPosActionsGrid">
         <button type="button" className="pedestalPosActionTile" onClick={handleNewSale}>
           <IconPlus size={18} />
@@ -492,50 +542,47 @@ function PosTerminal() {
         <button
           type="button"
           className="pedestalPosActionTile"
-          onClick={() => setDiscountPct((prev) => (prev === 10 ? 0 : 10))}
-        >
-          <IconDiscount2 size={18} />
-          <span>{discountPct > 0 ? `Desc. ${discountPct}%` : 'Desc. 10%'}</span>
-        </button>
+          onClick={() => {
+            if (shiftBlocked) {
+              setNotice(shiftBlocked);
+              return;
+            }
 
-        <button
-          type="button"
-          className="pedestalPosActionTile"
-          onClick={() =>
-            setNote((prev) =>
-              prev ? '' : 'Empaque especial de regalo eCloset'
-            )
-          }
+            setCashAmount(0);
+            setPickedRegister(shift ? String(shift.cashRegisterId) : null);
+            setShiftError(null);
+            openShiftModal();
+          }}
         >
-          <IconNote size={18} />
-          <span>{note ? 'Quitar nota' : 'Nota venta'}</span>
+          <IconCash size={18} />
+          <span>{shift ? 'Cerrar turno' : 'Abrir turno'}</span>
         </button>
 
         <button
           type="button"
           className="pedestalPosActionTile"
           onClick={() => {
-            if (recentTickets.length > 0) {
-              notifications.show({
-                title: 'Último recibo',
-                message: `Ticket registrado: ${recentTickets[0]}`,
-                color: 'dark',
-              });
-            }
+            void loadBills();
+            openHistory();
           }}
         >
           <IconHistory size={18} />
-          <span>Último ticket</span>
+          <span>Historial</span>
+        </button>
+
+        <button
+          type="button"
+          className="pedestalPosActionTile"
+          onClick={() => setNotice('El cobro espera el endpoint que liste los métodos de pago.')}
+        >
+          <IconReceipt size={18} />
+          <span>Cobro</span>
         </button>
       </div>
 
-      {/* Barra inferior: Limpiar venta + Pagar */}
+      {/* Barra inferior: limpiar venta + pagar (pendiente) */}
       <div className="pedestalPosBottomBar">
-        <button
-          type="button"
-          onClick={handleNewSale}
-          className="pedestalPosCancelSaleBtn"
-        >
+        <button type="button" onClick={handleNewSale} className="pedestalPosCancelSaleBtn">
           <IconTrash size={18} />
           <span>VENTA</span>
         </button>
@@ -543,10 +590,10 @@ function PosTerminal() {
         <button
           type="button"
           disabled={items.length === 0}
-          onClick={openPayModal}
+          onClick={() => setNotice('El cobro espera el endpoint que liste los métodos de pago.')}
           className="pedestalPosPaySaleBtn"
         >
-          PAGAR · {formatCurrency(totalWithDiscount)}
+          COBRAR · {formatPrice(subtotal)}
         </button>
       </div>
     </div>
@@ -560,17 +607,34 @@ function PosTerminal() {
           <Text fw={800} size="md" className="pedestalPosBrandMark">
             ECLOSET POS
           </Text>
-          <Text size="xs" className="pedestalPosBranchSub">
-            PEDESTAL · Mostrador Principal
-          </Text>
+
+          {stores.length > 0 ? (
+            <Select
+              aria-label="Tienda del POS"
+              data={stores}
+              value={storeId}
+              onChange={(value) => setStoreId(value)}
+              placeholder="Tienda del token"
+              size="xs"
+              w={220}
+              clearable
+            />
+          ) : (
+            <Text size="xs" className="pedestalPosBranchSub">
+              PEDESTAL · Tienda de la sesión
+            </Text>
+          )}
+
+          <Badge variant="outline" color={shift ? 'teal' : 'gray'} size="sm">
+            {shift
+              ? `Turno ${shift.cashRegisterName}`
+              : shiftBlocked
+                ? 'Turno: requiere empleado'
+                : 'Sin turno abierto'}
+          </Badge>
         </Group>
 
         <Group gap="xs">
-          {recentTickets.length > 0 && (
-            <Badge variant="outline" color="gray" size="sm">
-              Último: {recentTickets[0]}
-            </Badge>
-          )}
           {isCompact && (
             <Button
               size="xs"
@@ -579,7 +643,7 @@ function PosTerminal() {
               leftSection={<IconReceipt size={15} />}
               onClick={openMobileTicket}
             >
-              Orden ({items.reduce((acc, r) => acc + r.qty, 0)})
+              Orden ({items.reduce((acc, row) => acc + row.qty, 0)})
             </Button>
           )}
         </Group>
@@ -602,54 +666,130 @@ function PosTerminal() {
         </Drawer>
       )}
 
-      <Modal opened={payModalOpened} onClose={closePayModal} title="Confirmar cobro" centered>
+      {/* Abrir o cerrar el turno de caja */}
+      <Modal
+        opened={shiftModalOpened}
+        onClose={closeShiftModal}
+        title={shift ? 'Cerrar turno' : 'Abrir turno'}
+        centered
+      >
         <Stack gap="md">
-          <Text size="sm" c="dimmed">
-            Cliente: <strong>{currentCustomer.name}</strong>
-          </Text>
+          {shiftError && (
+            <Alert color="red" icon={<IconAlertCircle size={16} />}>
+              {shiftError}
+            </Alert>
+          )}
 
-          <div>
-            <Text size="xs" fw={600} mb={6}>
-              Método de pago
-            </Text>
-            <SegmentedControl
-              fullWidth
-              value={paymentMethod}
-              onChange={setPaymentMethod}
-              data={['Tarjeta', 'Efectivo', 'Transferencia']}
+          {shift ? (
+            <Stack gap={4}>
+              <Text size="sm">
+                Caja <strong>{shift.cashRegisterName}</strong>
+              </Text>
+              <Text size="xs" c="dimmed">
+                Abierto {formatDateTime(shift.openedAt)} por {shift.employeeName}
+              </Text>
+              <Text size="xs" c="dimmed">
+                Efectivo esperado {formatPrice(shift.expectedCash)} · tarjeta{' '}
+                {formatPrice(shift.cardSales)}
+              </Text>
+            </Stack>
+          ) : (
+            <Select
+              label="Caja"
+              placeholder="Elige la caja"
+              data={registers.map((register) => ({
+                value: String(register.id),
+                label: register.name,
+              }))}
+              value={pickedRegister}
+              onChange={setPickedRegister}
             />
-          </div>
+          )}
 
-          <Group justify="space-between">
-            <Text size="sm">Descuento (%)</Text>
-            <NumberInput
-              w={95}
-              min={0}
-              max={100}
-              value={discountPct}
-              onChange={(val) => setDiscountPct(typeof val === 'number' ? val : 0)}
-            />
-          </Group>
+          <NumberInput
+            label={shift ? 'Efectivo contado al cerrar' : 'Fondo inicial'}
+            min={0}
+            decimalScale={2}
+            value={cashAmount}
+            onChange={(value) => setCashAmount(typeof value === 'number' ? value : 0)}
+          />
 
-          <Divider />
-
-          <Group justify="space-between">
-            <Text fw={700}>Total a cobrar</Text>
-            <Text fw={800} size="lg">
-              {formatCurrency(totalWithDiscount)}
-            </Text>
-          </Group>
-
-          <Group justify="flex-end" mt="sm">
-            <Button variant="default" onClick={closePayModal}>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={closeShiftModal}>
               Cancelar
             </Button>
-            <Button className="pedestalPosModalConfirmBtn" onClick={confirmSale}>
-              Confirmar venta
+            <Button
+              onClick={() => void (shift ? handleCloseShift() : handleOpenShift())}
+              loading={workingShift}
+              disabled={!shift && !pickedRegister}
+            >
+              {shift ? 'Cerrar turno' : 'Abrir turno'}
             </Button>
           </Group>
         </Stack>
       </Modal>
+
+      {/* Historial de facturas de la tienda */}
+      <Modal opened={historyOpened} onClose={closeHistory} title="Historial de facturas" size="xl" centered>
+        {historyError && (
+          <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+            {historyError}
+          </Alert>
+        )}
+
+        <Table verticalSpacing="xs" highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Factura</Table.Th>
+              <Table.Th>Cliente</Table.Th>
+              <Table.Th>Fecha</Table.Th>
+              <Table.Th>Estado</Table.Th>
+              <Table.Th ta="right">Total</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {bills.length === 0 ? (
+              <Table.Tr>
+                <Table.Td colSpan={5}>
+                  <Text size="sm" c="dimmed" ta="center" py="md">
+                    Todavía no hay facturas en esta tienda.
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            ) : (
+              bills.map((bill) => (
+                <Table.Tr key={bill.billId}>
+                  <Table.Td>
+                    <Text size="xs" fw={600}>
+                      {bill.billCode}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>{bill.customerName}</Table.Td>
+                  <Table.Td>
+                    <Text size="xs">{formatDateTime(bill.registrationDate)}</Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge variant="light" color={bill.status === 'PAID' ? 'teal' : 'gray'}>
+                      {bill.status}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td ta="right">{formatPrice(bill.total)}</Table.Td>
+                </Table.Tr>
+              ))
+            )}
+          </Table.Tbody>
+        </Table>
+      </Modal>
+
+      {/* Aviso del cobro pendiente */}
+      <Paper p="xs" radius="sm" withBorder style={{ margin: '0 12px 12px' }}>
+        <Divider mb={6} />
+        <Text size="xs" c="dimmed">
+          Cobro pendiente: el backend exige <code>PaymentMethodId</code> y no hay endpoint que
+          liste los métodos de pago. La venta se arma y el turno se controla; cobrar queda para
+          cuando exista ese listado.
+        </Text>
+      </Paper>
     </section>
   );
 }
