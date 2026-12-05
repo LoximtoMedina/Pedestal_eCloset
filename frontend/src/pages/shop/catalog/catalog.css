@@ -603,6 +603,54 @@
     color: var(--muted);
 }
 
+/* botón de "cargar más" y de reintentos del listado */
+.load-more {
+    display: block;
+    margin: 2rem auto 0;
+    padding: 0.75rem 1.75rem;
+    border: 1px solid #cfc8bf;
+    border-radius: 8px;
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.load-more:hover:not(:disabled) {
+    background: #f5f3ef;
+}
+
+.load-more:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+/* aviso cuando no se pudieron traer las opciones de los filtros */
+.filters-error {
+    margin-bottom: 1rem;
+    padding: 0.75rem;
+    border: 1px solid var(--error-border);
+    border-radius: 8px;
+    background: var(--error-bg);
+    color: var(--error-text);
+    font-size: 0.85rem;
+}
+
+.filters-error p {
+    margin: 0 0 0.5rem;
+}
+
+.filters-error button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 .catalog-empty h3 {
     margin: 0 0 0.5rem;
     font-family: var(--font-display);

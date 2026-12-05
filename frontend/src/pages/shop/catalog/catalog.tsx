@@ -1,47 +1,42 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
-import { PRODUCTS, toCartItem } from "../../../data/productos";
+import { toCartItem } from "../../../data/productos";
 import { useShopHeaderItems } from "../../../hooks/useShopHeaderItems";
+import {
+  getCatalog,
+  getCatalogFilters,
+  type CatalogFilters,
+  type ClotheListItem,
+} from "../../../services/shopService";
 import "./catalog.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
-   DATOS DE LOS FILTROS
-   (por ahora fijos; luego se arman desde los productos de la base)
+   CONFIGURACIÓN
 =================================== */
 
-const MAX_PRICE = 2000;
-const PRICE_STEP = 50;
-
-const CATEGORIES = [
-  "Todo",
-  "Playeras",
-  "Sudaderas",
-  "Pantalones",
-  "Accesorios",
-  "Gorras",
-  "Chaquetas",
-];
-
-const SIZES = ["XS", "S", "M", "L", "XL"];
-
-const FILTER_COLORS = [
-  { name: "Negro", hex: "#111111" },
-  { name: "Blanco", hex: "#ffffff" },
-  { name: "Gris", hex: "#858585" },
-  { name: "Beige", hex: "#dccfbd" },
-  { name: "Verde oliva", hex: "#4d5136" },
-  { name: "Café", hex: "#6b4a36" },
-];
+// prendas por página: el backend pagina y aquí se acumulan al "cargar más"
+const PAGE_SIZE = 24;
 
 type SortOrder = "popular" | "newest" | "price-asc" | "price-desc";
 
-/** Agrega el valor a la lista si no está, o lo quita si ya está. */
-const toggleValue = (list: string[], value: string) =>
-  list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
+/** Paso de los deslizadores según lo ancho del rango real de precios. */
+const priceStepFor = (min: number, max: number) => (max - min > 2000 ? 100 : 50);
+
+/** Convierte la prenda del API en el producto que pinta la tarjeta. */
+const toProduct = (item: ClotheListItem): Product => ({
+  id: item.id,
+  name: item.name,
+  price: item.priceFrom,
+  category: item.clotheType,
+  // el listado no trae variantes: colores y tallas se ven en el detalle
+  colors: [],
+  // solo si el backend guarda una URL; hoy ImageFileId trae el publicId de Cloudinary
+  image: item.imageUrl && /^https?:\/\//i.test(item.imageUrl) ? item.imageUrl : undefined,
+});
 
 /* ===================================
    SECCIÓN COLAPSABLE DE FILTROS
@@ -80,73 +75,153 @@ function Catalog() {
   // en pantallas chicas los filtros arrancan ocultos
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // rango de precio [mínimo, máximo]
-  const [priceRange, setPriceRange] = useState<[number, number]>([0, MAX_PRICE]);
+  // opciones de los filtros tal como las devuelve el backend
+  const [filters, setFilters] = useState<CatalogFilters | null>(null);
+  const [filtersError, setFiltersError] = useState<string | null>(null);
+  const [filtersToken, setFiltersToken] = useState(0);
 
-  const [categories, setCategories] = useState<string[]>(["Todo"]);
-  const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
-  const [selectedColors, setSelectedColors] = useState<string[]>([]); // nombres de color
+  // filtros elegidos; null = sin filtrar (el backend acepta uno de cada uno)
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [sizeId, setSizeId] = useState<number | null>(null);
+  const [colorId, setColorId] = useState<number | null>(null);
+  const [priceRange, setPriceRange] = useState<[number, number] | null>(null);
+
   const [sortOrder, setSortOrder] = useState<SortOrder>("popular");
+
+  // catálogo paginado que devuelve la API
+  const [items, setItems] = useState<ClotheListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  // última página que ya llegó: la carga se deduce de aquí, sin setState al inicio del efecto
+  const [loadedPage, setLoadedPage] = useState(0);
+  const [listError, setListError] = useState<string | null>(null);
+  // cambia para repetir la petición de la misma página
+  const [reloadToken, setReloadToken] = useState(0);
 
   // el header de la tienda muestra el enlace al carrito mientras se está aquí
   useShopHeaderItems();
 
-  // agrega al carrito con la primera talla y el primer color del producto
-  const addToCart = (product: Product) => addItem(toCartItem(product));
+  // opciones de los filtros (tipos, tallas, colores y rango de precio)
+  useEffect(() => {
+    let cancelled = false;
 
-  // posición de la barra de precio en porcentaje, para pintarla
-  const leftPercent = (priceRange[0] / MAX_PRICE) * 100;
-  const rightPercent = 100 - (priceRange[1] / MAX_PRICE) * 100;
+    getCatalogFilters()
+      .then((data) => {
+        if (cancelled) return;
+        setFilters(data);
+        setFiltersError(null);
+        // el rango arranca en los extremos reales del catálogo
+        setPriceRange([Math.floor(data.minPrice), Math.ceil(data.maxPrice)]);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setFiltersError(
+          error instanceof Error ? error.message : "No se pudieron cargar los filtros."
+        );
+      });
 
-  // "Todo" y las demás categorías no pueden estar marcadas a la vez
-  const toggleCategory = (category: string) => {
-    if (category === "Todo") {
-      setCategories(["Todo"]);
-      return;
-    }
+    return () => {
+      cancelled = true;
+    };
+  }, [filtersToken]);
 
-    const next = toggleValue(
-      categories.filter((item) => item !== "Todo"),
-      category,
-    );
-    setCategories(next.length > 0 ? next : ["Todo"]);
+  // prendas de la página actual; se pide de nuevo al cambiar cualquier filtro
+  useEffect(() => {
+    if (!priceRange) return;
+
+    let cancelled = false;
+
+    getCatalog({
+      clotheTypeId: categoryId ?? undefined,
+      sizeId: sizeId ?? undefined,
+      colorId: colorId ?? undefined,
+      minPrice: priceRange[0],
+      maxPrice: priceRange[1],
+      page,
+      pageSize: PAGE_SIZE,
+    })
+      .then((result) => {
+        if (cancelled) return;
+        // la página 1 reemplaza la lista; las siguientes se acumulan
+        setItems((previous) => (page === 1 ? result.items : [...previous, ...result.items]));
+        setTotal(result.total);
+        setListError(null);
+        setLoadedPage(page);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setListError(error instanceof Error ? error.message : "No se pudo cargar el catálogo.");
+        setLoadedPage(page);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [categoryId, sizeId, colorId, priceRange, page, reloadToken]);
+
+  // vuelve a la primera página y vacía la lista acumulada
+  const resetList = () => {
+    setPage(1);
+    setLoadedPage(0);
+    setItems([]);
   };
+
+  const selectCategory = (id: number | null) => {
+    setCategoryId(id);
+    resetList();
+  };
+
+  const selectSize = (id: number) => {
+    setSizeId(sizeId === id ? null : id);
+    resetList();
+  };
+
+  const selectColor = (id: number) => {
+    setColorId(colorId === id ? null : id);
+    resetList();
+  };
+
+  const updatePrice = (next: [number, number]) => {
+    setPriceRange(next);
+    resetList();
+  };
+
+  // hay una petición en curso mientras no llegue la página pedida
+  const loadingList = loadedPage < page;
 
   // deja todos los filtros como al principio
   const clearFilters = () => {
-    setCategories(["Todo"]);
-    setSelectedSizes([]);
-    setSelectedColors([]);
-    setPriceRange([0, MAX_PRICE]);
+    setCategoryId(null);
+    setSizeId(null);
+    setColorId(null);
+    if (filters) {
+      setPriceRange([Math.floor(filters.minPrice), Math.ceil(filters.maxPrice)]);
+    }
+    resetList();
   };
 
-  // productos que cumplen todos los filtros, ya ordenados
+  // agrega al carrito con la primera talla y el primer color del producto
+  const addToCart = (product: Product) => addItem(toCartItem(product));
+
+  // precios reales del catálogo; mientras no llegan, los deslizadores están quietos
+  const minPrice = priceRange?.[0] ?? 0;
+  const maxPrice = priceRange?.[1] ?? 1;
+  const priceStep = priceStepFor(minPrice, maxPrice);
+
+  // posición de la barra de precio en porcentaje, para pintarla
+  const rangeWidth = Math.max(maxPrice - minPrice, 1);
+  const leftPercent = ((minPrice - (filters ? filters.minPrice : minPrice)) / rangeWidth) * 100;
+  const rightPercent = 100 - ((maxPrice - (filters ? filters.minPrice : minPrice)) / rangeWidth) * 100;
+
+  // productos de la página ya ordenados (el backend no recibe el orden)
   const visibleProducts = useMemo(() => {
-    const filtered = PRODUCTS.filter((product) => {
-      const matchesCategory =
-        categories.includes("Todo") ||
-        (product.category !== undefined && categories.includes(product.category));
+    const products = items.map(toProduct);
 
-      const matchesSize =
-        selectedSizes.length === 0 ||
-        (product.sizes ?? []).some((size) => selectedSizes.includes(size));
-
-      const matchesColor =
-        selectedColors.length === 0 ||
-        (product.colorNames ?? []).some((color) => selectedColors.includes(color));
-
-      const matchesPrice =
-        product.price >= priceRange[0] && product.price <= priceRange[1];
-
-      return matchesCategory && matchesSize && matchesColor && matchesPrice;
-    });
-
-    // "popular" deja el orden original; "newest" usa el id más alto como el más reciente
-    if (sortOrder === "price-asc") return [...filtered].sort((a, b) => a.price - b.price);
-    if (sortOrder === "price-desc") return [...filtered].sort((a, b) => b.price - a.price);
-    if (sortOrder === "newest") return [...filtered].sort((a, b) => b.id - a.id);
-    return filtered;
-  }, [categories, selectedSizes, selectedColors, priceRange, sortOrder]);
+    if (sortOrder === "price-asc") return [...products].sort((a, b) => a.price - b.price);
+    if (sortOrder === "price-desc") return [...products].sort((a, b) => b.price - a.price);
+    if (sortOrder === "newest") return [...products].sort((a, b) => b.id - a.id);
+    return products;
+  }, [items, sortOrder]);
 
   // mientras carga se muestra el esqueleto
   if (isLoading) {
@@ -204,52 +279,72 @@ function Catalog() {
           <aside className={`catalog-filters ${filtersOpen ? "is-open" : ""}`}>
             <h3 className="filters-title">Filtrar productos</h3>
 
-            {/* categoría */}
+            {filtersError && (
+              <div className="filters-error" role="alert">
+                <p>{filtersError}</p>
+                <button type="button" onClick={() => setFiltersToken((token) => token + 1)}>
+                  Reintentar
+                </button>
+              </div>
+            )}
+
+            {/* categoría (el backend filtra por un tipo a la vez) */}
             <FilterSection title="Categoría">
               <ul className="filter-list">
-                {CATEGORIES.map((category) => (
-                  <li key={category}>
+                <li>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={categoryId === null}
+                      onChange={() => selectCategory(null)}
+                    />
+                    Todo
+                  </label>
+                </li>
+
+                {(filters?.types ?? []).map((type) => (
+                  <li key={type.id}>
                     <label>
                       <input
                         type="checkbox"
-                        checked={categories.includes(category)}
-                        onChange={() => toggleCategory(category)}
+                        checked={categoryId === type.id}
+                        onChange={() => selectCategory(type.id)}
                       />
-                      {category}
+                      {type.name}
                     </label>
                   </li>
                 ))}
               </ul>
             </FilterSection>
 
-            {/* talla */}
+            {/* talla (una a la vez, como en la API) */}
             <FilterSection title="Talla">
               <div className="sizes">
-                {SIZES.map((size) => (
+                {(filters?.sizes ?? []).map((size) => (
                   <button
                     type="button"
-                    key={size}
-                    className={selectedSizes.includes(size) ? "is-selected" : ""}
-                    aria-pressed={selectedSizes.includes(size)}
-                    onClick={() => setSelectedSizes(toggleValue(selectedSizes, size))}
+                    key={size.id}
+                    className={sizeId === size.id ? "is-selected" : ""}
+                    aria-pressed={sizeId === size.id}
+                    onClick={() => selectSize(size.id)}
                   >
-                    {size}
+                    {size.name}
                   </button>
                 ))}
               </div>
             </FilterSection>
 
-            {/* color */}
+            {/* color (uno a la vez, como en la API) */}
             <FilterSection title="Color">
               <div className="swatches">
-                {FILTER_COLORS.map((color) => (
+                {(filters?.colors ?? []).map((color) => (
                   <button
                     type="button"
-                    key={color.hex}
-                    className={`swatch swatch--filter ${selectedColors.includes(color.name) ? "is-selected" : ""}`}
-                    aria-pressed={selectedColors.includes(color.name)}
-                    onClick={() => setSelectedColors(toggleValue(selectedColors, color.name))}
-                    style={{ background: color.hex }}
+                    key={color.id}
+                    className={`swatch swatch--filter ${colorId === color.id ? "is-selected" : ""}`}
+                    aria-pressed={colorId === color.id}
+                    onClick={() => selectColor(color.id)}
+                    style={{ background: color.hexCode ?? "#cfc8bf" }}
                     aria-label={color.name}
                     title={color.name}
                   />
@@ -267,39 +362,41 @@ function Catalog() {
                 />
                 <input
                   type="range"
-                  min={0}
-                  max={MAX_PRICE}
-                  step={PRICE_STEP}
-                  value={priceRange[0]}
+                  min={filters ? Math.floor(filters.minPrice) : 0}
+                  max={filters ? Math.ceil(filters.maxPrice) : 0}
+                  step={priceStep}
+                  value={minPrice}
+                  disabled={!filters}
                   aria-label="Precio mínimo"
-                  style={{ zIndex: priceRange[0] > MAX_PRICE / 2 ? 5 : 3 }}
+                  style={{ zIndex: minPrice > maxPrice / 2 ? 5 : 3 }}
                   onChange={(event) =>
-                    setPriceRange([
-                      Math.min(Number(event.target.value), priceRange[1] - PRICE_STEP),
-                      priceRange[1],
+                    updatePrice([
+                      Math.min(Number(event.target.value), maxPrice - priceStep),
+                      maxPrice,
                     ])
                   }
                 />
                 <input
                   type="range"
-                  min={0}
-                  max={MAX_PRICE}
-                  step={PRICE_STEP}
-                  value={priceRange[1]}
+                  min={filters ? Math.floor(filters.minPrice) : 0}
+                  max={filters ? Math.ceil(filters.maxPrice) : 0}
+                  step={priceStep}
+                  value={maxPrice}
+                  disabled={!filters}
                   aria-label="Precio máximo"
                   style={{ zIndex: 4 }}
                   onChange={(event) =>
-                    setPriceRange([
-                      priceRange[0],
-                      Math.max(Number(event.target.value), priceRange[0] + PRICE_STEP),
+                    updatePrice([
+                      minPrice,
+                      Math.max(Number(event.target.value), minPrice + priceStep),
                     ])
                   }
                 />
               </div>
 
               <div className="range__values">
-                <span>L {priceRange[0].toLocaleString("en-US")}</span>
-                <span>L {priceRange[1].toLocaleString("en-US")}</span>
+                <span>L {minPrice.toLocaleString("en-US")}</span>
+                <span>L {maxPrice.toLocaleString("en-US")}</span>
               </div>
             </FilterSection>
 
@@ -332,31 +429,61 @@ function Catalog() {
                   </select>
                 </div>
 
-                {/* cuántos productos cumplen los filtros */}
+                {/* cuántas prendas devuelve la API con los filtros actuales */}
                 <span className="catalog-count">
-                  {visibleProducts.length}{" "}
-                  {visibleProducts.length === 1 ? "producto" : "productos"}
+                  {total} {total === 1 ? "producto" : "productos"}
                 </span>
               </div>
             </div>
 
-            {/* cuadrícula de tarjetas, o mensaje si nada coincide con los filtros */}
-            {visibleProducts.length > 0 ? (
-              <div className="products-grid">
-                {visibleProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    link={`/shop/catalog/product-detail/${product.id}`}
-                    onAddToCart={addToCart}
-                  />
-                ))}
+            {/* error del listado */}
+            {listError ? (
+              <div className="catalog-empty" role="alert">
+                <h3>No se pudo cargar el catálogo</h3>
+                <p>{listError}</p>
+                <button
+                  type="button"
+                  className="load-more"
+                  onClick={() => setReloadToken((token) => token + 1)}
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : visibleProducts.length > 0 ? (
+              <>
+                <div className="products-grid">
+                  {visibleProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      link={`/shop/catalog/product-detail/${product.id}`}
+                      onAddToCart={addToCart}
+                    />
+                  ))}
+                </div>
+
+                {/* el backend pagina: se acumulan cuando quedan más prendas */}
+                {items.length < total && (
+                  <button
+                    type="button"
+                    className="load-more"
+                    disabled={loadingList}
+                    onClick={() => setPage((current) => current + 1)}
+                  >
+                    {loadingList ? "Cargando…" : "Cargar más productos"}
+                  </button>
+                )}
+              </>
+            ) : loadingList ? (
+              <div className="catalog-empty">
+                <h3>Cargando productos</h3>
+                <p>Estamos consultando el catálogo de Pedestal.</p>
               </div>
             ) : (
               <div className="catalog-empty">
                 <h3>No encontramos productos</h3>
                 <p>Prueba quitando algún filtro o ampliando el rango de precio.</p>
-                <button type="button" onClick={clearFilters}>
+                <button type="button" className="load-more" onClick={clearFilters}>
                   Limpiar filtros
                 </button>
               </div>
