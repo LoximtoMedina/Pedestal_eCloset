@@ -154,3 +154,63 @@ export function removeCartItem(itemId: number) {
 export function abandonCart() {
   return apiRequest<void>('/api/shop/cart', { method: 'DELETE' });
 }
+
+/* ---------------------------- Checkout ---------------------------------- */
+
+// Datos que exige el checkout (CheckoutRequestDto): tarjeta y dirección guardadas.
+export interface CheckoutRequest {
+  cardId: number;
+  directionId: number;
+  couponCode?: string;
+}
+
+// Línea calculada por el backend (CheckoutLineDto).
+export interface CheckoutLine {
+  clotheVariantId: number;
+  sku: string;
+  clotheName: string;
+  quantity: number;
+  unitPrice: number;
+  discountAmount: number;
+  couponAmount: number;
+  taxAmount: number;
+  total: number;
+}
+
+// Totales calculados por el backend (CheckoutPreviewDto).
+export interface CheckoutPreview {
+  lines: CheckoutLine[];
+  subTotal: number;
+  discountTotal: number;
+  couponTotal: number;
+  taxTotal: number;
+  shippingTotal: number;
+  total: number;
+  couponCode: string | null;
+}
+
+// Factura generada por el checkout (BillSummaryDto).
+export interface BillSummary {
+  billId: number;
+  billCode: string;
+  status: string;
+  registrationDate: string;
+  subTotal: number;
+  discountTotal: number;
+  couponTotal: number;
+  taxTotal: number;
+  shippingTotal: number;
+  total: number;
+  paymentReference: string;
+  shipmentStatus: string;
+}
+
+// Calcula totales sin crear la factura (no descuenta stock ni consume el cupón).
+export function previewCheckout(payload: CheckoutRequest) {
+  return apiPost<CheckoutPreview>('/api/shop/checkout/preview', payload);
+}
+
+// Crea la factura: revalida stock y cupón, descuenta inventario y cierra el carrito.
+export function checkout(payload: CheckoutRequest) {
+  return apiPost<BillSummary>('/api/shop/checkout', payload);
+}

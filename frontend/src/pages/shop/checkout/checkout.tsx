@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useState,
   type ChangeEventHandler,
@@ -9,13 +10,11 @@ import {
 import { Link } from "react-router";
 import {
   IconArrowLeft,
-  IconArrowRight,
-  IconBuildingBank,
   IconCheck,
   IconCircleCheck,
   IconCreditCard,
+  IconGift,
   IconLock,
-  IconMail,
   IconMapPin,
   IconPackage,
   IconShieldCheck,
@@ -23,84 +22,39 @@ import {
   IconTruckDelivery,
 } from "@tabler/icons-react";
 import { useCart, type CartLine } from "../../../context/CartContext";
+import {
+  checkout,
+  previewCheckout,
+  type BillSummary,
+  type CheckoutPreview,
+} from "../../../services/shopService";
+import {
+  createAddress,
+  createCard,
+  listAddresses,
+  listCards,
+  type AddressItem,
+  type CardItem,
+} from "../../../services/userService";
 import { formatPrice } from "../../../utils/formatoPrecio";
 import "./checkout.css";
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
 
 /* ===================================
-   DATOS (por ahora fijos; luego vendrán de la base)
+   CONFIGURACIÓN
 =================================== */
-
-// departamentos de Honduras para el selector de dirección
-const DEPARTMENTS = [
-  "Atlántida",
-  "Choluteca",
-  "Colón",
-  "Comayagua",
-  "Copán",
-  "Cortés",
-  "El Paraíso",
-  "Francisco Morazán",
-  "Gracias a Dios",
-  "Intibucá",
-  "Islas de la Bahía",
-  "La Paz",
-  "Lempira",
-  "Ocotepeque",
-  "Olancho",
-  "Santa Bárbara",
-  "Valle",
-  "Yoro",
-];
-
-type ShippingMethod = "standard" | "express";
-type PaymentMethod = "card" | "transfer" | "cash";
-
-/** En qué punto del proceso está el cliente. */
-type CheckoutStage = "form" | "review" | "done";
-
-/** Datos que el cliente escribió en el formulario de compra. */
-type CheckoutCustomer = {
-  email: string;
-  name: string;
-  phone: string;
-  department: string;
-  city: string;
-  address: string;
-  reference: string;
-  offers: boolean;
-};
-
-/** Pedido ya confirmado: se guarda para mostrarlo en la pantalla final. */
-type ConfirmedOrder = {
-  code: string;
-  items: CartLine[];
-  subtotal: number;
-  shippingCost: number;
-  total: number;
-};
-
-// opciones de envío: precio 0 = gratis
-const SHIPPING_OPTIONS: {
-  id: ShippingMethod;
-  name: string;
-  detail: string;
-  price: number;
-}[] = [
-  { id: "standard", name: "Envío estándar", detail: "2 a 5 días hábiles", price: 0 },
-  { id: "express", name: "Envío express", detail: "1 a 2 días hábiles", price: 150 },
-];
 
 // pasos que se ven arriba a la derecha
 const CHECKOUT_STEPS = ["Información", "Envío", "Pago", "Confirmación"];
 
-/** Nombre largo de cada método de pago, para la revisión y la confirmación. */
-const PAYMENT_LABELS: Record<PaymentMethod, string> = {
-  card: "Tarjeta de crédito o débito",
-  transfer: "Transferencia bancaria",
-  cash: "Pago contra entrega",
-};
+// marcas y tipos que admiten las tablas del backend
+const CARD_BRANDS = ["VISA", "MASTERCARD", "AMEX"];
+const CARD_TYPES = ["CREDIT", "DEBIT"];
+
+/** Mensaje legible de cualquier error lanzado por el cliente HTTP. */
+const messageOf = (error: unknown, fallback: string) =>
+  error instanceof Error && error.message.trim() ? error.message : fallback;
 
 /* ===================================
    PIEZAS DE LA PÁGINA
@@ -120,7 +74,7 @@ function Field({
   );
 }
 
-/** Una opción con botón de radio (envío o pago). */
+/** Una opción con botón de radio (dirección o tarjeta). */
 function RadioOption({
   name,
   value,
@@ -237,16 +191,18 @@ const SUMMARY_BENEFITS = [
   },
 ];
 
-/** Columna derecha: productos del carrito, subtotal, envío y total. */
+/** Columna derecha: productos del carrito y los totales que calcula el backend. */
 function OrderSummaryPanel({
   items,
-  shippingCost,
+  preview,
+  calculating,
 }: {
   items: CartLine[];
-  shippingCost: number;
+  preview: CheckoutPreview | null;
+  calculating: boolean;
 }) {
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + shippingCost;
+  const cartSubtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const subtotal = preview?.subTotal ?? cartSubtotal;
 
   return (
     <aside className="order-summary" aria-label="Resumen del pedido">
@@ -258,7 +214,6 @@ function OrderSummaryPanel({
         </Link>
       </div>
 
-      {/* un renglón por producto */}
       <ul className="order-summary__items">
         {items.map((item) => (
           <li key={item.id} className="order-summary__item">
@@ -284,14 +239,41 @@ function OrderSummaryPanel({
         <span>{formatPrice(subtotal)}</span>
       </div>
 
+      {preview && preview.discountTotal > 0 && (
+        <div className="order-summary__row">
+          <span>Descuentos</span>
+          <span>-{formatPrice(preview.discountTotal)}</span>
+        </div>
+      )}
+
+      {preview && preview.couponTotal > 0 && (
+        <div className="order-summary__row">
+          <span>Cupón {preview.couponCode}</span>
+          <span>-{formatPrice(preview.couponTotal)}</span>
+        </div>
+      )}
+
+      {preview && preview.taxTotal > 0 && (
+        <div className="order-summary__row">
+          <span>Impuesto</span>
+          <span>{formatPrice(preview.taxTotal)}</span>
+        </div>
+      )}
+
       <div className="order-summary__row">
         <span>Envío</span>
-        <span>{shippingCost === 0 ? "Gratis" : formatPrice(shippingCost)}</span>
+        <span>
+          {calculating
+            ? "Calculando…"
+            : preview && preview.shippingTotal > 0
+              ? formatPrice(preview.shippingTotal)
+              : "Gratis"}
+        </span>
       </div>
 
       <div className="order-summary__total">
         <span>Total</span>
-        <span>{formatPrice(total)}</span>
+        <span>{formatPrice(preview?.total ?? subtotal)}</span>
       </div>
 
       <div className="order-summary__benefits">
@@ -314,11 +296,7 @@ function OrderSummaryPanel({
   );
 }
 
-/* ===================================
-   REVISIÓN Y CONFIRMACIÓN
-=================================== */
-
-/** Lista corta de productos del pedido (la usan la revisión y la confirmación). */
+/** Lista corta de productos (la usa la confirmación). */
 function OrderLinesSummary({ items }: { items: CartLine[] }) {
   return (
     <ul className="review-items">
@@ -342,156 +320,9 @@ function OrderLinesSummary({ items }: { items: CartLine[] }) {
   );
 }
 
-/** Pantalla de revisión: todo lo que el cliente escribió, antes de confirmar. */
-function ReviewPanel({
-  customer,
-  shipping,
-  payment,
-  items,
-  shippingCost,
-  onBack,
-  onConfirm,
-}: {
-  customer: CheckoutCustomer;
-  shipping: ShippingMethod;
-  payment: PaymentMethod;
-  items: CartLine[];
-  shippingCost: number;
-  onBack: () => void;
-  onConfirm: () => void;
-}) {
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + shippingCost;
-  const shippingInfo = SHIPPING_OPTIONS.find((option) => option.id === shipping);
+/** Pantalla final: la factura que devolvió el backend. */
+function OrderConfirmedPanel({ bill, items }: { bill: BillSummary; items: CartLine[] }) {
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
-
-  return (
-    <section className="review-panel" aria-labelledby="review-title">
-      <h2 id="review-title">Revisa tu pedido</h2>
-      <p className="review-panel__subtitle">
-        Verifica tus datos y tus productos antes de confirmar la compra.
-      </p>
-
-      <div className="review-grid">
-        <article className="review-card">
-          <h3>Datos de contacto</h3>
-          <dl>
-            <div>
-              <dt>Correo</dt>
-              <dd>{customer.email}</dd>
-            </div>
-            <div>
-              <dt>Teléfono</dt>
-              <dd>{customer.phone}</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article className="review-card">
-          <h3>Dirección de envío</h3>
-          <dl>
-            <div>
-              <dt>Recibe</dt>
-              <dd>{customer.name}</dd>
-            </div>
-            <div>
-              <dt>Dirección</dt>
-              <dd>
-                {customer.address}
-                {customer.reference ? ` — ${customer.reference}` : ""}
-              </dd>
-            </div>
-            <div>
-              <dt>Ciudad</dt>
-              <dd>
-                {customer.city}, {customer.department}
-              </dd>
-            </div>
-          </dl>
-        </article>
-
-        <article className="review-card">
-          <h3>Método de envío</h3>
-          <dl>
-            <div>
-              <dt>Envío</dt>
-              <dd>{shippingInfo?.name}</dd>
-            </div>
-            <div>
-              <dt>Tiempo</dt>
-              <dd>{shippingInfo?.detail}</dd>
-            </div>
-            <div>
-              <dt>Costo</dt>
-              <dd>{shippingCost === 0 ? "Gratis" : formatPrice(shippingCost)}</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article className="review-card">
-          <h3>Método de pago</h3>
-          <dl>
-            <div>
-              <dt>Pago</dt>
-              <dd>{PAYMENT_LABELS[payment]}</dd>
-            </div>
-          </dl>
-        </article>
-      </div>
-
-      <article className="review-card review-card--items">
-        <h3>Productos</h3>
-        <OrderLinesSummary items={items} />
-
-        <div className="review-totals">
-          <div className="order-summary__row">
-            <span>
-              Subtotal ({units} {units === 1 ? "producto" : "productos"})
-            </span>
-            <span>{formatPrice(subtotal)}</span>
-          </div>
-
-          <div className="order-summary__row">
-            <span>Envío</span>
-            <span>{shippingCost === 0 ? "Gratis" : formatPrice(shippingCost)}</span>
-          </div>
-
-          <div className="order-summary__total">
-            <span>Total</span>
-            <span>{formatPrice(total)}</span>
-          </div>
-        </div>
-      </article>
-
-      <div className="review-actions">
-        <button type="button" className="review-btn review-btn--ghost" onClick={onBack}>
-          <IconArrowLeft size={18} stroke={1.8} />
-          Volver y editar
-        </button>
-
-        <button type="button" className="review-btn review-btn--primary" onClick={onConfirm}>
-          Confirmar pedido
-          <IconCheck size={20} stroke={2} />
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** Pantalla final: el pedido quedó confirmado. */
-function OrderConfirmedPanel({
-  order,
-  customer,
-  shipping,
-  payment,
-}: {
-  order: ConfirmedOrder;
-  customer: CheckoutCustomer;
-  shipping: ShippingMethod;
-  payment: PaymentMethod;
-}) {
-  const shippingInfo = SHIPPING_OPTIONS.find((option) => option.id === shipping);
-  const units = order.items.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <section className="order-confirmed">
@@ -501,65 +332,76 @@ function OrderConfirmedPanel({
 
       <h1>¡Pedido confirmado!</h1>
       <p className="order-confirmed__text">
-        Gracias por tu compra. Enviamos los detalles a <strong>{customer.email}</strong>.
+        Tu compra quedó registrada con la factura <strong>{bill.billCode}</strong>.
       </p>
-      <p className="order-confirmed__code">Pedido #{order.code}</p>
+      <p className="order-confirmed__code">
+        {bill.status} · {bill.shipmentStatus}
+      </p>
 
       <div className="order-confirmed__grid">
-        <article className="review-card review-card--items">
-          <h3>
-            Tu pedido ({units} {units === 1 ? "producto" : "productos"})
-          </h3>
-          <OrderLinesSummary items={order.items} />
+        {items.length > 0 && (
+          <article className="review-card review-card--items">
+            <h3>
+              Tu pedido ({units} {units === 1 ? "producto" : "productos"})
+            </h3>
+            <OrderLinesSummary items={items} />
 
-          <div className="review-totals">
-            <div className="order-summary__row">
-              <span>Subtotal</span>
-              <span>{formatPrice(order.subtotal)}</span>
-            </div>
+            <div className="review-totals">
+              <div className="order-summary__row">
+                <span>Subtotal</span>
+                <span>{formatPrice(bill.subTotal)}</span>
+              </div>
 
-            <div className="order-summary__row">
-              <span>Envío</span>
-              <span>
-                {order.shippingCost === 0 ? "Gratis" : formatPrice(order.shippingCost)}
-              </span>
-            </div>
+              {bill.discountTotal > 0 && (
+                <div className="order-summary__row">
+                  <span>Descuentos</span>
+                  <span>-{formatPrice(bill.discountTotal)}</span>
+                </div>
+              )}
 
-            <div className="order-summary__total">
-              <span>Total</span>
-              <span>{formatPrice(order.total)}</span>
+              {bill.couponTotal > 0 && (
+                <div className="order-summary__row">
+                  <span>Cupón</span>
+                  <span>-{formatPrice(bill.couponTotal)}</span>
+                </div>
+              )}
+
+              {bill.taxTotal > 0 && (
+                <div className="order-summary__row">
+                  <span>Impuesto</span>
+                  <span>{formatPrice(bill.taxTotal)}</span>
+                </div>
+              )}
+
+              <div className="order-summary__row">
+                <span>Envío</span>
+                <span>
+                  {bill.shippingTotal === 0 ? "Gratis" : formatPrice(bill.shippingTotal)}
+                </span>
+              </div>
+
+              <div className="order-summary__total">
+                <span>Total</span>
+                <span>{formatPrice(bill.total)}</span>
+              </div>
             </div>
-          </div>
-        </article>
+          </article>
+        )}
 
         <article className="review-card">
-          <h3>Entrega</h3>
+          <h3>Pago</h3>
           <dl>
             <div>
-              <dt>Recibe</dt>
-              <dd>{customer.name}</dd>
+              <dt>Referencia</dt>
+              <dd>{bill.paymentReference || "—"}</dd>
             </div>
             <div>
-              <dt>Dirección</dt>
-              <dd>{customer.address}</dd>
+              <dt>Factura</dt>
+              <dd>{bill.billCode}</dd>
             </div>
             <div>
-              <dt>Ciudad</dt>
-              <dd>
-                {customer.city}, {customer.department}
-              </dd>
-            </div>
-            <div>
-              <dt>Envío</dt>
-              <dd>{shippingInfo?.name}</dd>
-            </div>
-            <div>
-              <dt>Tiempo</dt>
-              <dd>{shippingInfo?.detail}</dd>
-            </div>
-            <div>
-              <dt>Pago</dt>
-              <dd>{PAYMENT_LABELS[payment]}</dd>
+              <dt>Estado</dt>
+              <dd>{bill.status}</dd>
             </div>
           </dl>
         </article>
@@ -586,296 +428,449 @@ function Checkout() {
   // estado de carga inicial mientras llegan los datos
   const isLoading = usePageLoading();
 
-  const [shipping, setShipping] = useState<ShippingMethod>("standard");
-  const [payment, setPayment] = useState<PaymentMethod>("card");
-  const { items, clear } = useCart();
+  const { items, refresh } = useCart();
 
-  // en qué punto va el cliente: formulario, revisión o pedido confirmado
-  const [stage, setStage] = useState<CheckoutStage>("form");
-  const [customer, setCustomer] = useState<CheckoutCustomer | null>(null);
-  const [order, setOrder] = useState<ConfirmedOrder | null>(null);
+  // dirección y tarjeta guardadas del cliente
+  const [addresses, setAddresses] = useState<AddressItem[] | null>(null);
+  const [cards, setCards] = useState<CardItem[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
-  const shippingCost = SHIPPING_OPTIONS.find((o) => o.id === shipping)?.price ?? 0;
+  // elegidas por el cliente; null = la predeterminada
+  const [addressId, setAddressId] = useState<number | null>(null);
+  const [cardId, setCardId] = useState<number | null>(null);
 
-  // al enviar el formulario se guardan los datos y se pasa a la revisión
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  // cupón escrito y cupón aplicado (el aplicado es el que viaja al backend)
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState("");
+
+  // formularios para agregar dirección o tarjeta
+  const [addressFormOpen, setAddressFormOpen] = useState(false);
+  const [cardFormOpen, setCardFormOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // totales del backend para la selección actual
+  const [previewState, setPreviewState] = useState<{
+    key: string;
+    preview: CheckoutPreview | null;
+    error: string | null;
+  } | null>(null);
+
+  // confirmación
+  const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [bill, setBill] = useState<BillSummary | null>(null);
+  // prendas del pedido confirmado: el carrito se vacía después
+  const [billedItems, setBilledItems] = useState<CartLine[]>([]);
+
+  const selectedAddressId =
+    addressId ?? addresses?.find((item) => item.isDefault)?.id ?? addresses?.[0]?.id ?? null;
+  const selectedCardId =
+    cardId ?? cards?.find((item) => item.isDefault)?.id ?? cards?.[0]?.id ?? null;
+
+  const previewKey =
+    selectedAddressId && selectedCardId ? `${selectedAddressId}:${selectedCardId}:${coupon}` : null;
+
+  // direcciones y tarjetas guardadas
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([listAddresses(), listCards()])
+      .then(([nextAddresses, nextCards]) => {
+        if (cancelled) return;
+        setAddresses(nextAddresses);
+        setCards(nextCards);
+        setLoadError(null);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setLoadError(messageOf(caught, "No se pudieron cargar tus datos de envío y pago."));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
+
+  // totales reales: el backend recalcula stock, descuentos, cupón e impuesto
+  useEffect(() => {
+    if (!previewKey || !selectedAddressId || !selectedCardId) return;
+
+    let cancelled = false;
+
+    previewCheckout({
+      cardId: selectedCardId,
+      directionId: selectedAddressId,
+      couponCode: coupon || undefined,
+    })
+      .then((preview) => {
+        if (!cancelled) setPreviewState({ key: previewKey, preview, error: null });
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setPreviewState({
+            key: previewKey,
+            preview: null,
+            error: messageOf(caught, "No se pudo calcular el total del pedido."),
+          });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [previewKey, selectedAddressId, selectedCardId, coupon]);
+
+  const preview = previewState?.key === previewKey ? previewState.preview : null;
+  const previewError = previewState?.key === previewKey ? previewState.error : null;
+  const calculating = Boolean(previewKey) && previewState?.key !== previewKey;
+
+  // guarda una dirección nueva y la deja elegida
+  const submitAddress = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const city = String(data.get("ciudad") ?? "").trim();
 
+    setFormError(null);
+
+    try {
+      const created = await createAddress({
+        direction: String(data.get("direccion") ?? "").trim(),
+        city: city || null,
+        directionType: "SHIPPING",
+        isDefault: (addresses?.length ?? 0) === 0,
+      });
+
+      setAddresses((previous) => [...(previous ?? []), created]);
+      setAddressId(created.id);
+      setAddressFormOpen(false);
+    } catch (caught: unknown) {
+      setFormError(messageOf(caught, "No se pudo guardar la dirección."));
+    }
+  };
+
+  // guarda una tarjeta nueva y la deja elegida
+  const submitCard = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     const data = new FormData(event.currentTarget);
 
-    setCustomer({
-      email: String(data.get("correo") ?? ""),
-      name: String(data.get("nombre") ?? ""),
-      phone: String(data.get("telefono") ?? ""),
-      department: String(data.get("departamento") ?? ""),
-      city: String(data.get("ciudad") ?? ""),
-      address: String(data.get("direccion") ?? ""),
-      reference: String(data.get("referencia") ?? ""),
-      offers: data.get("ofertas") === "on",
-    });
+    setFormError(null);
 
-    setStage("review");
-    window.scrollTo(0, 0);
+    try {
+      const created = await createCard({
+        holderName: String(data.get("titular") ?? "").trim(),
+        brand: String(data.get("marca") ?? ""),
+        cardType: String(data.get("tipo") ?? ""),
+        last4: String(data.get("ultimos4") ?? "").trim(),
+        expirationDate: String(data.get("vence") ?? ""),
+        isDefault: (cards?.length ?? 0) === 0,
+      });
+
+      setCards((previous) => [...(previous ?? []), created]);
+      setCardId(created.id);
+      setCardFormOpen(false);
+    } catch (caught: unknown) {
+      setFormError(messageOf(caught, "No se pudo guardar la tarjeta."));
+    }
   };
 
-  // al confirmar se arma el pedido, se vacía el carrito y se muestra el final
-  const confirmOrder = () => {
-    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  // confirma el pedido: el backend crea la factura y cierra el carrito
+  const placeOrder = async () => {
+    if (!selectedAddressId || !selectedCardId) {
+      setOrderError("Elige una dirección de envío y una tarjeta.");
+      return;
+    }
 
-    setOrder({
-      // número de muestra; cuando exista la API lo devuelve el backend
-      code: `PED-${Math.floor(Math.random() * 90000) + 10000}`,
-      items,
-      subtotal,
-      shippingCost,
-      total: subtotal + shippingCost,
-    });
+    setPlacing(true);
+    setOrderError(null);
 
-    clear();
-    setStage("done");
-    window.scrollTo(0, 0);
+    try {
+      const summary = await checkout({
+        cardId: selectedCardId,
+        directionId: selectedAddressId,
+        couponCode: coupon || undefined,
+      });
+
+      setBilledItems(items);
+      setBill(summary);
+      // el carrito quedó convertido en factura: se relee para vaciarlo
+      await refresh();
+      window.scrollTo(0, 0);
+    } catch (caught: unknown) {
+      setOrderError(messageOf(caught, "No se pudo confirmar el pedido."));
+    } finally {
+      setPlacing(false);
+    }
   };
 
-  // pantalla final: el pedido ya se confirmó y el carrito quedó vacío
-  if (stage === "done" && order && customer) {
+  // pedido confirmado
+  if (bill) {
     return (
       <main className="checkout-page">
         <div className="checkout-container">
-          <OrderConfirmedPanel
-            order={order}
-            customer={customer}
-            shipping={shipping}
-            payment={payment}
-          />
+          <OrderConfirmedPanel bill={bill} items={billedItems} />
         </div>
       </main>
     );
   }
-
-  const reviewing = stage === "review";
 
   // mientras carga se muestra el esqueleto
   if (isLoading) {
     return <PageSkeleton variant="form" />;
   }
 
+  // sin prendas no hay nada que pagar
+  if (items.length === 0) {
+    return (
+      <main className="checkout-page">
+        <div className="checkout-container">
+          <section className="order-confirmed">
+            <h1>Tu carrito está vacío</h1>
+            <p className="order-confirmed__text">
+              Agrega prendas desde el catálogo para finalizar una compra.
+            </p>
+            <div className="review-actions">
+              <Link to="/shop/catalog" className="review-btn review-btn--primary">
+                Ir al catálogo
+              </Link>
+            </div>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="checkout-page">
       <div className="checkout-container">
-        {/* encabezado con el paso actual */}
         <div className="checkout-head">
           <div>
-            <h1>{reviewing ? "Confirmar pedido" : "Finalizar compra"}</h1>
-            <p>
-              {reviewing
-                ? "Revisa tus datos y tus productos antes de confirmar."
-                : "Completa tus datos para recibir tu pedido."}
-            </p>
+            <h1>Finalizar compra</h1>
+            <p>Elige dónde recibes tu pedido y con qué tarjeta pagas.</p>
           </div>
 
-          <CheckoutSteps currentStep={reviewing ? 4 : 1} />
+          <CheckoutSteps currentStep={1} />
         </div>
 
-        {stage === "review" && customer ? (
-          <ReviewPanel
-            customer={customer}
-            shipping={shipping}
-            payment={payment}
-            items={items}
-            shippingCost={shippingCost}
-            onBack={() => setStage("form")}
-            onConfirm={confirmOrder}
-          />
-        ) : (
+        {loadError && (
+          <p className="checkout-error" role="alert">
+            {loadError}{" "}
+            <button type="button" onClick={() => setReloadToken((token) => token + 1)}>
+              Reintentar
+            </button>
+          </p>
+        )}
+
         <div className="checkout-layout">
-          <form className="checkout-forms" onSubmit={handleSubmit}>
-            {/* ---------- columna 1: contacto y dirección ---------- */}
+          <div className="checkout-forms">
+            {/* ---------- columna 1: dirección ---------- */}
             <div className="checkout-col">
-              <CheckoutSection
-                icon={<IconMail size={32} stroke={1.6} />}
-                title="Información de contacto"
-                subtitle="Te enviaremos actualizaciones sobre tu pedido."
-              >
-                <Field
-                  id="correo"
-                  label="Correo electrónico"
-                  type="email"
-                  placeholder="tu@email.com"
-                  autoComplete="email"
-                  defaultValue={customer?.email ?? ""}
-                  required
-                />
-
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    name="ofertas"
-                    defaultChecked={customer ? customer.offers : true}
-                  />
-                  Quiero recibir ofertas y novedades de Pedestal
-                </label>
-              </CheckoutSection>
-
               <CheckoutSection
                 icon={<IconMapPin size={32} stroke={1.6} />}
                 title="Dirección de envío"
-                subtitle="Ingresa la dirección donde recibirás tu pedido."
+                subtitle="Usa una dirección guardada o agrega una nueva."
               >
-                <Field
-                  id="nombre"
-                  label="Nombre completo"
-                  placeholder="Tu nombre"
-                  autoComplete="name"
-                  defaultValue={customer?.name ?? ""}
-                  required
-                />
+                {addresses && addresses.length > 0 ? (
+                  <fieldset className="opciones">
+                    <legend className="sr-only">Dirección de envío</legend>
 
-                <div className="field-row">
-                  <Field
-                    id="telefono"
-                    label="Teléfono"
-                    type="tel"
-                    placeholder="+504 9999-9999"
-                    autoComplete="tel"
-                    defaultValue={customer?.phone ?? ""}
-                    required
-                  />
+                    {addresses.map((address) => (
+                      <RadioOption
+                        key={address.id}
+                        name="direccion"
+                        value={String(address.id)}
+                        checked={selectedAddressId === address.id}
+                        onChange={() => setAddressId(address.id)}
+                        title={address.direction}
+                        detail={address.city ?? undefined}
+                      >
+                        {address.isDefault ? "Predeterminada" : undefined}
+                      </RadioOption>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <p className="checkout-hint">
+                    Todavía no tienes direcciones guardadas: agrega la primera.
+                  </p>
+                )}
 
-                  <div className="field">
-                    <label htmlFor="departamento">Departamento</label>
-                    <select
-                      id="departamento"
-                      name="departamento"
-                      defaultValue={customer?.department ?? ""}
-                      required
-                    >
-                      <option value="" disabled>
-                        Selecciona
-                      </option>
-                      {DEPARTMENTS.map((department) => (
-                        <option key={department} value={department}>
-                          {department}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+                {addressFormOpen ? (
+                  <form className="checkout-subform" onSubmit={submitAddress}>
+                    <div className="field-row">
+                      <Field id="direccion" label="Dirección" placeholder="Calle, número, colonia" required />
+                      <Field id="ciudad" label="Ciudad" placeholder="Ej. Tegucigalpa" />
+                    </div>
 
-                <Field
-                  id="ciudad"
-                  label="Ciudad / Municipio"
-                  placeholder="Ej. Tegucigalpa"
-                  autoComplete="address-level2"
-                  defaultValue={customer?.city ?? ""}
-                  required
-                />
-
-                <Field
-                  id="direccion"
-                  label="Dirección"
-                  placeholder="Dirección exacta"
-                  autoComplete="address-line1"
-                  defaultValue={customer?.address ?? ""}
-                  required
-                />
-
-                <Field
-                  id="referencia"
-                  label="Referencia (opcional)"
-                  placeholder="Ej. Casa blanca, frente al parque"
-                  defaultValue={customer?.reference ?? ""}
-                />
+                    <div className="checkout-subform__actions">
+                      <button type="button" className="review-btn review-btn--ghost" onClick={() => setAddressFormOpen(false)}>
+                        Cancelar
+                      </button>
+                      <button type="submit" className="review-btn review-btn--primary">
+                        Guardar dirección
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button type="button" className="checkout-add" onClick={() => setAddressFormOpen(true)}>
+                    Agregar otra dirección
+                  </button>
+                )}
               </CheckoutSection>
             </div>
 
-            {/* ---------- columna 2: envío y pago ---------- */}
+            {/* ---------- columna 2: pago y cupón ---------- */}
             <div className="checkout-col">
-              <CheckoutSection
-                icon={<IconTruckDelivery size={32} stroke={1.6} />}
-                title="Método de envío"
-                subtitle="Selecciona la opción que más te convenga."
-              >
-                <fieldset className="opciones">
-                  <legend className="sr-only">Método de envío</legend>
-
-                  {SHIPPING_OPTIONS.map((option) => (
-                    <RadioOption
-                      key={option.id}
-                      name="envio"
-                      value={option.id}
-                      checked={shipping === option.id}
-                      onChange={() => setShipping(option.id)}
-                      title={option.name}
-                      detail={option.detail}
-                    >
-                      {option.price === 0 ? "Gratis" : formatPrice(option.price)}
-                    </RadioOption>
-                  ))}
-                </fieldset>
-              </CheckoutSection>
-
               <CheckoutSection
                 icon={<IconCreditCard size={32} stroke={1.6} />}
                 title="Método de pago"
-                subtitle="Selecciona tu método de pago."
+                subtitle="El cobro va a la tarjeta guardada que elijas."
               >
-                <fieldset className="opciones">
-                  <legend className="sr-only">Método de pago</legend>
+                {cards && cards.length > 0 ? (
+                  <fieldset className="opciones">
+                    <legend className="sr-only">Tarjeta de pago</legend>
 
-                  <RadioOption
-                    name="pago"
-                    value="card"
-                    checked={payment === "card"}
-                    onChange={() => setPayment("card")}
-                    title="Tarjeta de crédito o débito"
-                  >
-                    <span className="marcas" aria-hidden="true">
-                      <span className="marca marca--visa">VISA</span>
-                      <span className="marca-mc">
-                        <i />
-                        <i />
-                      </span>
-                      <span className="marca marca--amex">AMEX</span>
-                    </span>
-                  </RadioOption>
+                    {cards.map((card) => (
+                      <RadioOption
+                        key={card.id}
+                        name="tarjeta"
+                        value={String(card.id)}
+                        checked={selectedCardId === card.id}
+                        onChange={() => setCardId(card.id)}
+                        title={`${card.brand} ${card.maskedNumber}`}
+                        detail={`${card.holderName} · ${card.cardType} · vence ${card.expirationDate}`}
+                      />
+                    ))}
+                  </fieldset>
+                ) : (
+                  <p className="checkout-hint">
+                    No hay tarjetas guardadas: agrega una para pagar.
+                  </p>
+                )}
 
-                  <RadioOption
-                    name="pago"
-                    value="transfer"
-                    checked={payment === "transfer"}
-                    onChange={() => setPayment("transfer")}
-                    title="Transferencia bancaria"
-                  >
-                    <IconBuildingBank size={24} stroke={1.6} />
-                  </RadioOption>
+                {cardFormOpen ? (
+                  <form className="checkout-subform" onSubmit={submitCard}>
+                    <div className="field-row">
+                      <Field id="titular" label="Titular" placeholder="Como aparece en la tarjeta" required />
+                      <Field
+                        id="ultimos4"
+                        label="Últimos 4 dígitos"
+                        placeholder="1234"
+                        inputMode="numeric"
+                        pattern="[0-9]{4}"
+                        maxLength={4}
+                        required
+                      />
+                    </div>
 
-                  <RadioOption
-                    name="pago"
-                    value="cash"
-                    checked={payment === "cash"}
-                    onChange={() => setPayment("cash")}
-                    title="Pago contra entrega"
-                    detail="Paga cuando recibas tu pedido."
-                  />
-                </fieldset>
+                    <div className="field-row">
+                      <div className="field">
+                        <label htmlFor="marca">Marca</label>
+                        <select id="marca" name="marca" required defaultValue="VISA">
+                          {CARD_BRANDS.map((brand) => (
+                            <option key={brand} value={brand}>
+                              {brand}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="field">
+                        <label htmlFor="tipo">Tipo</label>
+                        <select id="tipo" name="tipo" required defaultValue="CREDIT">
+                          {CARD_TYPES.map((type) => (
+                            <option key={type} value={type}>
+                              {type === "CREDIT" ? "Crédito" : "Débito"}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <Field id="vence" label="Vence" type="date" required />
+                    </div>
+
+                    <div className="checkout-subform__actions">
+                      <button type="button" className="review-btn review-btn--ghost" onClick={() => setCardFormOpen(false)}>
+                        Cancelar
+                      </button>
+                      <button type="submit" className="review-btn review-btn--primary">
+                        Guardar tarjeta
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button type="button" className="checkout-add" onClick={() => setCardFormOpen(true)}>
+                    Agregar tarjeta
+                  </button>
+                )}
 
                 <p className="secure">
                   <IconLock size={16} stroke={1.8} />
-                  Tus datos están protegidos con cifrado SSL.
+                  Solo se guardan la marca y los últimos 4 dígitos.
                 </p>
-
-                <button type="submit" className="checkout-btn">
-                  Revisar pedido
-                  <IconArrowRight size={20} stroke={1.8} />
-                </button>
               </CheckoutSection>
+
+              <CheckoutSection
+                icon={<IconGift size={32} stroke={1.6} />}
+                title="Código promocional"
+                subtitle="Si tienes un cupón, aplícalo antes de confirmar."
+              >
+                <div className="field-row">
+                  <Field
+                    id="cupon"
+                    label="Cupón"
+                    placeholder="Escribe tu código"
+                    value={couponInput}
+                    onChange={(event) => setCouponInput(event.target.value)}
+                  />
+                </div>
+
+                <div className="checkout-subform__actions">
+                  <button
+                    type="button"
+                    className="review-btn review-btn--ghost"
+                    onClick={() => {
+                      setCoupon("");
+                      setCouponInput("");
+                    }}
+                  >
+                    Quitar
+                  </button>
+                  <button
+                    type="button"
+                    className="review-btn review-btn--primary"
+                    onClick={() => setCoupon(couponInput.trim().toUpperCase())}
+                  >
+                    Aplicar cupón
+                  </button>
+                </div>
+
+                {preview?.couponCode && (
+                  <p className="checkout-hint">Cupón aplicado: {preview.couponCode}</p>
+                )}
+              </CheckoutSection>
+
+              {(previewError || orderError || formError) && (
+                <p className="checkout-error" role="alert">
+                  {orderError ?? formError ?? previewError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                className="checkout-btn"
+                disabled={placing || !preview}
+                onClick={() => void placeOrder()}
+              >
+                {placing ? "Confirmando…" : "Confirmar pedido"}
+                <IconCheck size={20} stroke={2} />
+              </button>
             </div>
-          </form>
+          </div>
 
           {/* ---------- columna 3: resumen ---------- */}
-          <OrderSummaryPanel items={items} shippingCost={shippingCost} />
+          <OrderSummaryPanel items={items} preview={preview} calculating={calculating} />
         </div>
-        )}
       </div>
     </main>
   );
