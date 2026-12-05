@@ -41,6 +41,14 @@ export interface SideBarUserInfo {
   avatarSrc?: string;
 }
 
+// Acceso extra del menú del usuario: punto de venta, eCloset, etc.
+export interface SideBarUserMenuItem {
+  key?: string;
+  label: string;
+  icon?: ComponentType<{ size?: number | string; stroke?: number }>;
+  onClick: () => void;
+}
+
 export interface SideBarProps {
   items?: SideBarSection[];
   user?: SideBarUserInfo | null;
@@ -48,6 +56,7 @@ export interface SideBarProps {
   onNavigate?: () => void;
   onProfileClick?: () => void;
   onLogoutClick?: () => void;
+  userMenuItems?: SideBarUserMenuItem[];
 }
 
 function NavSectionItem({
@@ -109,6 +118,7 @@ function SideBar({
   onNavigate,
   onProfileClick,
   onLogoutClick,
+  userMenuItems = [],
 }: SideBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -192,6 +202,22 @@ function SideBar({
           </Menu.Target>
 
           <Menu.Dropdown>
+            {userMenuItems.map((entry, index) => {
+              const EntryIcon = entry.icon;
+              return (
+                <Menu.Item
+                  key={entry.key ?? `${entry.label}-${index}`}
+                  leftSection={EntryIcon ? <EntryIcon size={15} /> : undefined}
+                  onClick={() => {
+                    onNavigate?.();
+                    entry.onClick();
+                  }}
+                >
+                  {entry.label}
+                </Menu.Item>
+              );
+            })}
+            {userMenuItems.length > 0 && <Menu.Divider />}
             <Menu.Item
               leftSection={<IconUser size={15} />}
               onClick={() => {

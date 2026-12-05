@@ -8,7 +8,9 @@ export function getDashboardRoute(
   role?: string,
   initialRoute?: string
 ): string {
-  if (initialRoute) {
+  // El backend manda "/pos" a los jefes de tienda; su resumen es el dashboard
+  // de su tienda, así que se ignora esa ruta de aterrizaje sólo para ese rol.
+  if (initialRoute && !(initialRoute === '/pos' && role === 'StoreSupervisor')) {
     return initialRoute;
   }
 
@@ -25,9 +27,10 @@ export function getDashboardRoute(
     case 'jefe_area':
       return '/dashboards/area';
     case 'StoreSupervisor':
-    case 'Staff':
     case 'store_manager':
     case 'jefe_tienda':
+      return '/dashboards/store';
+    case 'Staff':
       return '/pos';
     case 'Customer':
     default:

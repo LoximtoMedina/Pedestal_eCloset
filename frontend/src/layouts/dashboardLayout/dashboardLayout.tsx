@@ -1,10 +1,14 @@
 import { useState, type MouseEvent } from 'react';
 import { Burger, Drawer } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
+import { IconBuildingStore, IconShirt } from '@tabler/icons-react';
 import { Outlet, useNavigate } from 'react-router';
 import logo from '../../assets/PedestalLogo.svg';
 import '../../components/header/header.css';
-import SideBar, { type SideBarSection } from '../../components/sideBar/sideBar';
+import SideBar, {
+  type SideBarSection,
+  type SideBarUserMenuItem,
+} from '../../components/sideBar/sideBar';
 import { useAuth } from '../../hooks/authHook';
 import type { LayoutNavOutletContext } from '../../hooks/useLayoutNavItems';
 import { useViewportType } from '../../hooks/useViewportType';
@@ -14,10 +18,29 @@ function DashboardLayout() {
   const viewport = useViewportType();
   const [drawerOpened, { toggle: toggleDrawer, close: closeDrawer }] = useDisclosure(false);
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const [sidebarItems, setSidebarItems] = useState<SideBarSection[]>([]);
 
   const isMobile = viewport === 'mobile';
+
+  // Accesos que no son del panel: viven en el menú del usuario, no en el lateral.
+  const userMenuItems: SideBarUserMenuItem[] = [];
+  if (hasPermission('sales.create')) {
+    userMenuItems.push({
+      key: 'pos',
+      label: 'Punto de Venta',
+      icon: IconBuildingStore,
+      onClick: () => handleGoTo('/pos'),
+    });
+  }
+  if (hasPermission('closet.read')) {
+    userMenuItems.push({
+      key: 'ecloset',
+      label: 'eCloset',
+      icon: IconShirt,
+      onClick: () => handleGoTo('/ecloset/model-poses'),
+    });
+  }
 
   const handleGoTo = (path: string) => {
     closeDrawer();
@@ -85,6 +108,7 @@ function DashboardLayout() {
               inDrawer
               onNavigate={closeDrawer}
               onLogoutClick={handleLogout}
+              userMenuItems={userMenuItems}
             />
           </Drawer>
         </>
@@ -96,6 +120,7 @@ function DashboardLayout() {
             items={sidebarItems}
             user={sideBarUser}
             onLogoutClick={handleLogout}
+            userMenuItems={userMenuItems}
           />
         </aside>
       )}

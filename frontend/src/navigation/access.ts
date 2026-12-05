@@ -1,0 +1,53 @@
+/* ==========================================================================
+   1. ALCANCE POR ROL
+   El backend entrega los roles como nombres (claim "role"). Aquí se definen
+   los nombres reales y qué rol puede abrir cada dashboard.
+   ========================================================================== */
+
+export const ROLE = {
+  admin: 'Admin',
+  national: 'NationalManager',
+  area: 'AreaManager',
+  store: 'StoreSupervisor',
+  staff: 'Staff',
+  customer: 'Customer',
+} as const;
+
+// Tienda: la ve el jefe de tienda y todos los niveles por encima.
+export const STORE_DASHBOARD_ROLES = [
+  ROLE.admin,
+  ROLE.national,
+  ROLE.area,
+  ROLE.store,
+] as const;
+
+// Área: admin, nacional y jefe de área. El jefe de tienda no entra.
+export const AREA_DASHBOARD_ROLES = [
+  ROLE.admin,
+  ROLE.national,
+  ROLE.area,
+] as const;
+
+// Nacional: solo admin y jefe nacional.
+export const NATIONAL_DASHBOARD_ROLES = [
+  ROLE.admin,
+  ROLE.national,
+] as const;
+
+// Punto de venta: personal operativo y sus superiores.
+export const POS_ROLES = [
+  ROLE.admin,
+  ROLE.national,
+  ROLE.area,
+  ROLE.store,
+  ROLE.staff,
+] as const;
+
+// Devuelve true si alguno de los roles de la sesión está en la lista permitida.
+export function hasAnyRole(
+  userRoles: string[] | undefined,
+  allowed: readonly string[]
+): boolean {
+  if (!userRoles || userRoles.length === 0) return false;
+  return userRoles.some((role) => allowed.includes(role));
+}

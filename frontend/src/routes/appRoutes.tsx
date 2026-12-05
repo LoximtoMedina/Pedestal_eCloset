@@ -3,6 +3,12 @@
    ========================================================================== */
 import { Routes, Route, Navigate, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
+import {
+  AREA_DASHBOARD_ROLES,
+  NATIONAL_DASHBOARD_ROLES,
+  POS_ROLES,
+  STORE_DASHBOARD_ROLES,
+} from '../navigation/access';
 
 /* 
 ==========================================================================
@@ -176,12 +182,35 @@ function AppRoutes() {
             <Route path="/admin/stores" element={<StoresAdmin />} />
           </Route>
 
-          {/* Dashboards */}
-          <Route element={<ProtectedRoute requiredPermission="sales.read" />}>
+          {/* Dashboards: el permiso dice "puede", el rol dice "a qué alcance" */}
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="sales.read"
+                requiredRoles={STORE_DASHBOARD_ROLES}
+              />
+            }
+          >
             <Route path="/dashboards/store" element={<StoreDashboard />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="sales.read"
+                requiredRoles={AREA_DASHBOARD_ROLES}
+              />
+            }
+          >
             <Route path="/dashboards/area" element={<AreaDashboard />} />
           </Route>
-          <Route element={<ProtectedRoute requiredPermission="finance.read" />}>
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="finance.read"
+                requiredRoles={NATIONAL_DASHBOARD_ROLES}
+              />
+            }
+          >
             <Route path="/dashboards/national" element={<NationalDashboard />} />
           </Route>
 
@@ -212,7 +241,11 @@ function AppRoutes() {
         </Route>
 
         {/* Rutas que NO UTILIZAN NINGUN LAYOUT y que NECESITAN una SESIÓN ACTIVA */}
-        <Route element={<ProtectedRoute requiredPermission="sales.create" />}>
+        <Route
+          element={
+            <ProtectedRoute requiredPermission="sales.create" requiredRoles={POS_ROLES} />
+          }
+        >
           <Route path="/pos" element={<POS />} />
         </Route>
       </Route>

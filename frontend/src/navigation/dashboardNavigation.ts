@@ -5,7 +5,6 @@
    ========================================================================== */
 import { useMemo } from 'react';
 import {
-  IconBuildingStore,
   IconChartBar,
   IconGauge,
   IconPackage,
@@ -16,40 +15,64 @@ import {
 } from '@tabler/icons-react';
 import type { SideBarSection, SideBarSubLink } from '../components/sideBar/sideBar';
 import { useAuth } from '../hooks/authHook';
+import {
+  AREA_DASHBOARD_ROLES,
+  NATIONAL_DASHBOARD_ROLES,
+  STORE_DASHBOARD_ROLES,
+  hasAnyRole,
+} from './access';
 
 /* ==========================================================================
    2. TIPOS DE LA NAVEGACIÓN
    ========================================================================== */
 
-// Enlace del menú con el permiso que lo habilita.
+// Enlace del menú con el permiso y los roles que lo habilitan.
 interface DashboardNavLink extends SideBarSubLink {
   permission?: string;
+  roles?: readonly string[];
 }
 
-// Sección del menú con su permiso y sus enlaces.
+// Sección del menú con su permiso, sus roles y sus enlaces.
 interface DashboardNavSection {
   label: string;
   icon: SideBarSection['icon'];
   link?: string;
   permission?: string;
+  roles?: readonly string[];
   links?: DashboardNavLink[];
 }
 
 /* ==========================================================================
    3. SECCIONES DEL MENÚ
    Los permisos son los códigos reales de la tabla Permission del backend.
+   El permiso dice "puede", el rol dice "a qué alcance".
    ========================================================================== */
 
-// Lista completa (definida a nivel de módulo) que luego se filtra por permisos.
+// Lista completa (definida a nivel de módulo) que luego se filtra.
 const allNavSections: DashboardNavSection[] = [
   { label: 'Resumen General', icon: IconGauge, link: '/dashboard' },
   {
     label: 'Dashboards',
     icon: IconChartBar,
     links: [
-      { label: 'Tienda', link: '/dashboards/store', permission: 'sales.read' },
-      { label: 'Área', link: '/dashboards/area', permission: 'sales.read' },
-      { label: 'Nacional', link: '/dashboards/national', permission: 'finance.read' },
+      {
+        label: 'Tienda',
+        link: '/dashboards/store',
+        permission: 'sales.read',
+        roles: STORE_DASHBOARD_ROLES,
+      },
+      {
+        label: 'Área',
+        link: '/dashboards/area',
+        permission: 'sales.read',
+        roles: AREA_DASHBOARD_ROLES,
+      },
+      {
+        label: 'Nacional',
+        link: '/dashboards/national',
+        permission: 'finance.read',
+        roles: NATIONAL_DASHBOARD_ROLES,
+      },
     ],
   },
   {
@@ -99,25 +122,30 @@ const allNavSections: DashboardNavSection[] = [
       { label: 'Descuentos', link: '/promotions/discounts' },
     ],
   },
-  { label: 'Punto de Venta', icon: IconBuildingStore, link: '/pos', permission: 'sales.create' },
 ];
 
 /* ==========================================================================
-   4. FILTRADO POR PERMISOS
+   4. FILTRADO POR PERMISO Y ROL
    ========================================================================== */
 
 // Deja solo las secciones y enlaces que la sesión puede ver.
 function filterNavSections(
-  canAccess: (permission?: string) => boolean
+  canAccess: (permission?: string) => boolean,
+  userRoles: string[] | undefined
 ): SideBarSection[] {
   const visible: SideBarSection[] = [];
 
   for (const section of allNavSections) {
     if (section.permission && !canAccess(section.permission)) continue;
+    if (section.roles && !hasAnyRole(userRoles, section.roles)) continue;
 
     // una sección con enlaces desaparece si no queda ninguno visible
     const links = section.links
-      ?.filter((link) => !link.permission || canAccess(link.permission))
+      ?.filter(
+        (link) =>
+          (!link.permission || canAccess(link.permission)) &&
+          (!link.roles || hasAnyRole(userRoles, link.roles))
+      )
       .map((link) => ({ key: link.key, label: link.label, link: link.link }));
 
     if (section.links && (!links || links.length === 0)) continue;
@@ -133,9 +161,10 @@ function filterNavSections(
   return visible;
 }
 
-// Devuelve el menú del dashboard que corresponde a los permisos de la sesión.
+// Devuelve el menú del dashboard que corresponde a los permisos y roles.
 export function useDashboardNavSections(): SideBarSection[] {
-  const { hasPermission } = useAuth();
+  const { hasPermission, user } = useAuth();
+  const roles = user?.roles;
 
-  return useMemo(() => filterNavSections(hasPermission), [hasPermission]);
+  return useMemo(() => filterNavSections(hasPermission, roles), [hasPermission, roles]);
 }
