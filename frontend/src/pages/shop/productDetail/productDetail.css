@@ -32,32 +32,6 @@
 }
 
 /* ===================================
-   MIGAS DE PAN
-=================================== */
-
-.detail-breadcrumb {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 1.5rem;
-    font-size: 0.9rem;
-    color: var(--muted);
-}
-
-.detail-breadcrumb a {
-    color: var(--muted);
-}
-
-.detail-breadcrumb a:hover {
-    color: var(--brown);
-}
-
-.detail-breadcrumb [aria-current="page"] {
-    color: var(--ink);
-}
-
-/* ===================================
    LAYOUT: galería | información | beneficios
 =================================== */
 

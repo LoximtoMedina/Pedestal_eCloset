@@ -429,9 +429,10 @@
   color: #cdc0b2;
 }
 
+/* un escalón de superficie y hairline visible: la tarjeta se separa del fondo */
 [data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard {
-  background-color: var(--surface);
-  border: 1px solid var(--line);
+  background-color: var(--surface-2);
+  border: 1px solid var(--line-strong);
 }
 
 [data-mantine-color-scheme='dark'] .pedestalAboutSection .pedestalAboutRight .pedestalAboutCard .pedestalAboutDescription,

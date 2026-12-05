@@ -368,6 +368,8 @@
 
 .catalog-products {
     min-width: 0;
+    /* el header es fijo: deja aire al llegar desde el botón del hero */
+    scroll-margin-top: calc(10vh + 1rem);
 }
 
 .catalog-header {

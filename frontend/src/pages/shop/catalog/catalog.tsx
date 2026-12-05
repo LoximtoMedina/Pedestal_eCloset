@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { IconArrowRight, IconChevronUp } from "@tabler/icons-react";
+import { IconChevronUp } from "@tabler/icons-react";
 import ProductCard, { type Product } from "../../../components/ProductCard/ProductCard";
 import { useCart } from "../../../context/CartContext";
 import { PRODUCTS, toCartItem } from "../../../data/productos";
@@ -167,9 +167,16 @@ function Catalog() {
 
           <p>Prendas que se adaptan a tu historia.</p>
 
-          <button type="button" className="hero-btn">
+          <button
+            type="button"
+            className="hero-btn"
+            onClick={() =>
+              document
+                .getElementById('catalog-products')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+          >
             Explorar ahora
-            <IconArrowRight size={16} stroke={1.8} />
           </button>
         </div>
 
@@ -302,7 +309,7 @@ function Catalog() {
           </aside>
 
           {/* ---------- PRODUCTOS ---------- */}
-          <div className="catalog-products">
+          <div id="catalog-products" className="catalog-products">
             <div className="catalog-header">
               <div className="catalog-title">
                 <h2>Catálogo</h2>

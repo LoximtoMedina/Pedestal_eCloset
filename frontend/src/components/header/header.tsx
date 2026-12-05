@@ -50,7 +50,7 @@ interface HeaderProps {
    ========================================================================== */
 function Header({
   items = [],
-  maxVisibleItems = 3,
+  maxVisibleItems = 4,
   showAuthButtons = true,
   showSessionMenu = false,
   user = null,

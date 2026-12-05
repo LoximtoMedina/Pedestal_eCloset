@@ -4,7 +4,7 @@
 
 /* HERO SECTION */
 .pedestalHeroWrapper {
-  height: 100vh;
+  min-height: 100svh;
   width: 100%;
   
   background: url('../../assets/PedestalWhitePattern.svg') no-repeat center center;
@@ -115,8 +115,9 @@
 
 /* Sección Acerca de nosotros */
 .pedestalAboutSection {
-  height: 100vh;
+  min-height: 100svh;
   width: 100%;
+  padding: 4rem 0;
   scroll-margin-top: calc(10vh + 1rem);
 
   background: #d3d3d34f;
@@ -180,7 +181,7 @@
 
 /* CONTACT US SECTION */
 .pedestalContactSection {
-  height: 100vh;
+  min-height: 100svh;
   width: 100%;
   padding: 2.5rem;
   scroll-margin-top: calc(10vh + 1rem);
@@ -268,7 +269,7 @@
   }
 
   .pedestalAboutSection {
-    height: auto;
+    min-height: auto;
     padding: 3rem 0;
 
     .pedestalAboutLeft {
@@ -334,7 +335,7 @@
   }
 
   .pedestalAboutSection {
-    height: auto;
+    min-height: auto;
 
     flex-flow: column nowrap;
     padding: 3rem 0;
@@ -358,7 +359,7 @@
   }
 
   .pedestalContactSection {
-    height: auto;
+    min-height: auto;
     padding: 3rem 1rem;
   }
 
