@@ -17,7 +17,8 @@ export function getDashboardRoute(
   switch (role) {
     case 'Admin':
     case 'admin':
-      return '/admin/roles';
+      // el resumen del dueño es el consolidado de la empresa
+      return '/dashboards/national';
     case 'NationalManager':
     case 'national_manager':
     case 'jefe_nacional':

@@ -77,8 +77,9 @@ import Profile from '../pages/user/profile/profile';
 function AppRoutes() {
   const { isAuthenticated, user, login, register } = useAuth();
   const navigate = useNavigate();
-  // a qué panel va cada rol cuando entra a /dashboard
-  const dashboardTarget = getDashboardRoute(user?.roles?.[0], user?.initialRoute);
+  // "Resumen General" siempre lleva al resumen del alcance del rol; no se usa
+  // initialRoute porque el backend manda a los jefes de tienda al punto de venta.
+  const dashboardTarget = getDashboardRoute(user?.roles?.[0]);
 
   return (
     <Routes>
