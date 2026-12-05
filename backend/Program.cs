@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.IdentityModel.Tokens.Jwt;
+using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -89,6 +90,39 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidIssuer = jwtSection["Issuer"] ?? "PedestalApi",
             ValidAudience = jwtSection["Audience"] ?? "PedestalClient",
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+        };
+
+        // El JWT identifica a la cuenta; no decide si todavía puede entrar. En cada
+        // petición autenticada se confirma contra la BD que la cuenta sigue activa y
+        // sin bloquear, para que desactivar o bloquear a alguien corte el acceso en la
+        // siguiente petición, sin esperar a que venza el token (8 h, o 168 h con
+        // "recordarme"). Solo corre en peticiones con token: las rutas públicas no
+        // consultan nada.
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var accountIdClaim = context.Principal?.FindFirst("accountId")?.Value
+                    ?? context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
+                if (!int.TryParse(accountIdClaim, out var accountId))
+                {
+                    context.Fail("El token no trae un identificador de cuenta válido.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<PedestalDbContext>();
+
+                var canAccess = await db.Accounts
+                    .AsNoTracking()
+                    .AnyAsync(a => a.Id == accountId && a.Active && !a.IsLocked,
+                        context.HttpContext.RequestAborted);
+
+                if (!canAccess)
+                {
+                    context.Fail("La cuenta está inactiva o bloqueada.");
+                }
+            }
         };
     });
 
