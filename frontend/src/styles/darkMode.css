@@ -35,6 +35,9 @@
   --accent-hover: #f6ecdd;
 
   /* Mantine: Paper, Table, Modal e inputs heredan la paleta cálida */
+  /* el chip de versión usa esta variable, que index.css deja en gris claro */
+  --code-bg: #201a15;
+
   --mantine-color-body: #0e0c0a;
   --mantine-color-text: #f3ede5;
   --mantine-color-dimmed: #b0a396;
@@ -476,12 +479,19 @@
   border-bottom-color: var(--line);
 }
 
-[data-mantine-color-scheme='dark'] .navLink {
+/* header.css pinta los enlaces en gris oscuro: aquí se recuperan sobre espresso */
+[data-mantine-color-scheme='dark'] .header .navLink {
   color: var(--ink);
 }
 
-[data-mantine-color-scheme='dark'] .navLink:hover {
+[data-mantine-color-scheme='dark'] .header .navLink:hover {
   color: var(--bronze);
+}
+
+/* chip de versión del sidebar: texto bronce sobre la superficie oscura */
+[data-mantine-color-scheme='dark'] .pedestalSidebarHeader code {
+  color: var(--bronze);
+  border: 1px solid var(--line-strong);
 }
 
 [data-mantine-color-scheme='dark'] .sessionAvatarTrigger {
