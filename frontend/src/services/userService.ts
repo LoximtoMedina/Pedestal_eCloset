@@ -1,6 +1,41 @@
 // Servicio del cliente autenticado (alcance SELF). Los tipos reflejan los DTO
 // del backend (backend/Features/User/UserDtos.cs). Todos exigen token.
-import { apiGet, apiPost, buildQuery, type PagedResult } from './apiClient';
+import { apiGet, apiPost, apiPut, buildQuery, type PagedResult } from './apiClient';
+
+/* ----------------------------- Perfil ----------------------------------- */
+
+// Perfil del cliente (ProfileDto): siempre la persona de la sesión.
+export interface ProfileItem {
+  accountId: number;
+  userId: number | null;
+  username: string;
+  documentId: string | null;
+  firstName: string;
+  middleName: string | null;
+  firstSurname: string;
+  secondSurname: string | null;
+  email: string | null;
+  phone: string | null;
+  registrationDate: string;
+}
+
+// Solo se actualizan nombres, correo y teléfono (UpdateProfileDto).
+export interface ProfilePayload {
+  firstName: string;
+  middleName: string | null;
+  firstSurname: string;
+  secondSurname: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export function getProfile() {
+  return apiGet<ProfileItem>('/api/user/profile');
+}
+
+export function updateProfile(payload: ProfilePayload) {
+  return apiPut<ProfileItem>('/api/user/profile', payload);
+}
 
 /* --------------------------- Direcciones -------------------------------- */
 
@@ -28,6 +63,10 @@ export function listAddresses() {
 
 export function createAddress(payload: AddressPayload) {
   return apiPost<AddressItem>('/api/user/addresses', payload);
+}
+
+export function updateAddress(id: number, payload: AddressPayload) {
+  return apiPut<AddressItem>(`/api/user/addresses/${id}`, payload);
 }
 
 /* ----------------------------- Tarjetas --------------------------------- */

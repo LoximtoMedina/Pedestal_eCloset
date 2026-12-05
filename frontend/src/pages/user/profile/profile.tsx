@@ -1,7 +1,7 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE PERFIL
    ========================================================================== */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import {
   Avatar,
@@ -21,6 +21,13 @@ import type { HeaderNavItem } from '../../../components/header/header';
 import { useAuth } from '../../../hooks/authHook';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { changePassword } from '../../../services/authService';
+import {
+  createAddress,
+  getProfile,
+  listAddresses,
+  updateAddress,
+  updateProfile,
+} from '../../../services/userService';
 import './profile.css';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { usePageLoading } from '../../../hooks/usePageLoading';
@@ -32,12 +39,18 @@ import { usePageLoading } from '../../../hooks/usePageLoading';
 // Datos personales editables desde el formulario.
 interface ProfileForm {
   firstName: string;
+  middleName: string;
   firstSurname: string;
+  secondSurname: string;
   email: string;
   phone: string;
+  // la ciudad y la dirección viven en la dirección predeterminada, no en el perfil
   city: string;
   addressLine: string;
 }
+
+// Convierte el texto vacío en null, como espera el backend.
+const orNull = (value: string) => (value.trim() ? value.trim() : null);
 
 // Campos del formulario de cambio de contraseña.
 interface PasswordForm {
@@ -71,15 +84,21 @@ function Profile() {
 
   const { user } = useAuth();
 
-  // Datos personales precargados con la sesión activa.
+  // Datos personales: se cargan del perfil real (GET /api/user/profile).
   const [form, setForm] = useState<ProfileForm>({
     firstName: user?.firstName ?? '',
+    middleName: '',
     firstSurname: user?.firstSurname ?? '',
+    secondSurname: '',
     email: user?.email ?? '',
     phone: '',
     city: '',
     addressLine: '',
   });
+  // id de la dirección predeterminada, si el cliente ya tiene una
+  const [addressId, setAddressId] = useState<number | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(emptyPasswordForm);
   const [savedMessage, setSavedMessage] = useState('');
   const [passwordFeedback, setPasswordFeedback] = useState<{
@@ -92,9 +111,84 @@ function Profile() {
   const fullName = [form.firstName, form.firstSurname].filter(Boolean).join(' ') || 'Usuario Pedestal';
   const initials = `${form.firstName.charAt(0)}${form.firstSurname.charAt(0)}`.toUpperCase() || 'P';
 
-  // Guarda los datos personales en el estado local de la página.
-  const handleSaveProfile = () => {
-    setSavedMessage('Datos actualizados en esta sesión. Se sincronizarán al conectar la API.');
+  // Perfil del cliente y su dirección predeterminada
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([getProfile(), listAddresses().catch(() => [])])
+      .then(([profile, addresses]) => {
+        if (cancelled) return;
+
+        const defaultAddress =
+          addresses.find((address) => address.isDefault) ?? addresses[0] ?? null;
+
+        setForm((current) => ({
+          ...current,
+          firstName: profile.firstName,
+          middleName: profile.middleName ?? '',
+          firstSurname: profile.firstSurname,
+          secondSurname: profile.secondSurname ?? '',
+          email: profile.email ?? '',
+          phone: profile.phone ?? '',
+          city: defaultAddress?.city ?? '',
+          addressLine: defaultAddress?.direction ?? '',
+        }));
+        setAddressId(defaultAddress?.id ?? null);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setProfileError(
+            caught instanceof Error ? caught.message : 'No se pudo cargar tu perfil.'
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Guarda el perfil y, si escribió dirección, su dirección predeterminada.
+  const handleSaveProfile = async () => {
+    if (isSavingProfile) return;
+
+    setIsSavingProfile(true);
+    setProfileError('');
+    setSavedMessage('');
+
+    try {
+      await updateProfile({
+        firstName: form.firstName.trim(),
+        middleName: orNull(form.middleName),
+        firstSurname: form.firstSurname.trim(),
+        secondSurname: orNull(form.secondSurname),
+        email: orNull(form.email),
+        phone: orNull(form.phone),
+      });
+
+      // la ciudad y la dirección se guardan como dirección de envío
+      if (form.addressLine.trim()) {
+        const payload = {
+          direction: form.addressLine.trim(),
+          city: orNull(form.city),
+          directionType: 'SHIPPING',
+          isDefault: true,
+        };
+
+        if (addressId === null) {
+          const created = await createAddress(payload);
+          setAddressId(created.id);
+        } else {
+          await updateAddress(addressId, payload);
+        }
+      }
+
+      setSavedMessage('Datos guardados.');
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'No se pudieron guardar los datos.');
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   // Valida los datos y cambia la contraseña contra el backend.
@@ -190,10 +284,26 @@ function Profile() {
                 }
               />
               <TextInput
+                label="Segundo nombre"
+                value={form.middleName}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, middleName: event.currentTarget.value }))
+                }
+              />
+            </Group>
+            <Group grow>
+              <TextInput
                 label="Apellido"
                 value={form.firstSurname}
                 onChange={(event) =>
                   setForm((current) => ({ ...current, firstSurname: event.currentTarget.value }))
+                }
+              />
+              <TextInput
+                label="Segundo apellido"
+                value={form.secondSurname}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, secondSurname: event.currentTarget.value }))
                 }
               />
             </Group>
@@ -224,7 +334,7 @@ function Profile() {
               />
             </Group>
             <Textarea
-              label="Dirección"
+              label="Dirección de envío"
               placeholder="Calle, número, colonia"
               autosize
               minRows={2}
@@ -234,14 +344,23 @@ function Profile() {
               }
             />
             <Group justify="space-between" align="center">
-              {savedMessage ? (
+              {profileError ? (
+                <Text size="xs" c="red">
+                  {profileError}
+                </Text>
+              ) : savedMessage ? (
                 <Text size="xs" c="teal">
                   {savedMessage}
                 </Text>
               ) : (
                 <span />
               )}
-              <Button leftSection={<IconDeviceFloppy size={16} />} onClick={handleSaveProfile}>
+              <Button
+                leftSection={<IconDeviceFloppy size={16} />}
+                onClick={() => void handleSaveProfile()}
+                loading={isSavingProfile}
+                disabled={!form.firstName.trim() || !form.firstSurname.trim()}
+              >
                 Guardar cambios
               </Button>
             </Group>
