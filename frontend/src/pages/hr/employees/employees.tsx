@@ -1,9 +1,10 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE EMPLEADOS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionIcon,
+  Alert,
   Badge,
   Button,
   Group,
@@ -11,184 +12,340 @@ import {
   NumberInput,
   Paper,
   Select,
+  SimpleGrid,
   Stack,
   Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconPencil,
+  IconPlus,
+  IconSearch,
+  IconUserOff,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { listAreas, listStores } from '../../../services/adminService';
+import {
+  getEmployee,
+  hireEmployee,
+  listEmployees,
+  listPositions,
+  terminateEmployee,
+  updateEmployee,
+  type EmployeeListItem,
+  type PositionItem,
+} from '../../../services/hrService';
 import './employees.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LOS EMPLEADOS
+   2. TIPOS Y AYUDANTES DE LOS EMPLEADOS
    ========================================================================== */
 
-// Situación laboral del empleado.
-type EmployeeStatus = 'Activo' | 'Vacaciones' | 'Incapacidad' | 'Baja';
-
-// Empleado registrado en la plantilla.
-interface EmployeeRow {
-  id: string;
-  code: string;
-  name: string;
-  role: string;
-  area: string;
-  store: string;
+// Borrador de contratación.
+interface HireDraft {
+  documentNumber: string;
+  phone: string;
+  firstName: string;
+  middleName: string;
+  firstSurname: string;
+  secondSurname: string;
   email: string;
-  hiredAt: string;
+  positionId: string;
+  storeId: string;
+  workAreaId: string;
   salary: number;
-  status: EmployeeStatus;
+  hireDate: string;
+  temporaryPassword: string;
 }
 
-/* ==========================================================================
-   3. CATÁLOGOS, AYUDANTES Y DATOS DE EJEMPLO
-   ========================================================================== */
+// Borrador de corrección de datos personales.
+interface EditDraft {
+  id: number;
+  firstName: string;
+  middleName: string;
+  firstSurname: string;
+  secondSurname: string;
+  email: string;
+  phone: string;
+}
 
-// Áreas de la empresa donde se asigna al personal.
-const AREA_OPTIONS = [
-  'Ventas',
-  'Almacén',
-  'Compras',
-  'Administración',
-  'Recursos Humanos',
-];
+// Opción simple para los selectores.
+interface Option {
+  value: string;
+  label: string;
+}
 
-// Tiendas y bodegas donde presta servicio el personal.
-const STORE_OPTIONS = [
-  'Tienda Centro',
-  'Tienda Plaza Norte',
-  'Tienda Galerías',
-  'Bodega Central',
-  'Corporativo',
-];
-
-// Situaciones posibles dentro de la plantilla.
-const STATUS_OPTIONS: EmployeeStatus[] = ['Activo', 'Vacaciones', 'Incapacidad', 'Baja'];
-
-// Color de la píldora según la situación laboral.
-const STATUS_COLORS: Record<EmployeeStatus, string> = {
-  Activo: 'teal',
-  Vacaciones: 'blue',
-  Incapacidad: 'orange',
-  Baja: 'gray',
+const emptyHire: HireDraft = {
+  documentNumber: '',
+  phone: '',
+  firstName: '',
+  middleName: '',
+  firstSurname: '',
+  secondSurname: '',
+  email: '',
+  positionId: '',
+  storeId: '',
+  workAreaId: '',
+  salary: 0,
+  hireDate: '',
+  temporaryPassword: '',
 };
 
+const emptyEdit: EditDraft = {
+  id: 0,
+  firstName: '',
+  middleName: '',
+  firstSurname: '',
+  secondSurname: '',
+  email: '',
+  phone: '',
+};
+
+// Opciones del filtro de estado.
+const STATUS_FILTER_OPTIONS = ['Todos', 'Activos', 'Inactivos'];
+
 // Formatea el monto con separador de miles.
-const formatMoney = (value: number) => `$${value.toLocaleString('es-MX')}`;
-
-// Calcula los años completos de antigüedad a partir del ingreso.
-function getSeniority(hiredAt: string): string {
-  if (!hiredAt) return '—';
-  const start = new Date(hiredAt);
-  const months =
-    (new Date().getFullYear() - start.getFullYear()) * 12 +
-    (new Date().getMonth() - start.getMonth());
-  if (months < 12) return `${Math.max(months, 0)} meses`;
-  return `${Math.floor(months / 12)} años`;
-}
-
-// Plantilla de ejemplo mientras no existe la API de recursos humanos.
-const initialEmployees: EmployeeRow[] = [
-  { id: 'em-1', code: 'EMP-001', name: 'Andrea Solís', role: 'Gerente de tienda', area: 'Ventas', store: 'Tienda Centro', email: 'andrea.solis@pedestal.com', hiredAt: '2019-03-11', salary: 24500, status: 'Activo' },
-  { id: 'em-2', code: 'EMP-002', name: 'Luis Carrera', role: 'Asesor de ventas', area: 'Ventas', store: 'Tienda Plaza Norte', email: 'luis.carrera@pedestal.com', hiredAt: '2021-07-01', salary: 12800, status: 'Activo' },
-  { id: 'em-3', code: 'EMP-003', name: 'Paola Ruiz', role: 'Jefa de almacén', area: 'Almacén', store: 'Bodega Central', email: 'paola.ruiz@pedestal.com', hiredAt: '2018-01-22', salary: 21000, status: 'Vacaciones' },
-  { id: 'em-4', code: 'EMP-004', name: 'Diego Nava', role: 'Auxiliar de almacén', area: 'Almacén', store: 'Bodega Central', email: 'diego.nava@pedestal.com', hiredAt: '2024-02-15', salary: 9800, status: 'Activo' },
-  { id: 'em-5', code: 'EMP-005', name: 'Sofía Lemus', role: 'Compradora', area: 'Compras', store: 'Corporativo', email: 'sofia.lemus@pedestal.com', hiredAt: '2022-09-05', salary: 19500, status: 'Incapacidad' },
-  { id: 'em-6', code: 'EMP-006', name: 'Hugo Pineda', role: 'Analista administrativo', area: 'Administración', store: 'Corporativo', email: 'hugo.pineda@pedestal.com', hiredAt: '2020-05-18', salary: 17200, status: 'Activo' },
-  { id: 'em-7', code: 'EMP-007', name: 'Karla Domínguez', role: 'Encargada de RH', area: 'Recursos Humanos', store: 'Corporativo', email: 'karla.dominguez@pedestal.com', hiredAt: '2023-11-02', salary: 18800, status: 'Activo' },
-  { id: 'em-8', code: 'EMP-008', name: 'Iván Robles', role: 'Asesor de ventas', area: 'Ventas', store: 'Tienda Galerías', email: 'ivan.robles@pedestal.com', hiredAt: '2025-04-21', salary: 11500, status: 'Baja' },
-];
+const formatMoney = (value: number) =>
+  `$${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
 
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
 
-// Empleado vacío que precarga el formulario de alta.
-const emptyEmployee: EmployeeRow = {
-  id: '',
-  code: '',
-  name: '',
-  role: '',
-  area: AREA_OPTIONS[0]!,
-  store: STORE_OPTIONS[0]!,
-  email: '',
-  hiredAt: '',
-  salary: 0,
-  status: 'Activo',
-};
+// El backend devuelve las fechas en ISO; la tabla solo muestra el día.
+const formatDate = (value: string | null) => (value ? value.slice(0, 10) : '—');
 
 /* ==========================================================================
-   4. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function Employees() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [rows, setRows] = useState<EmployeeRow[]>(initialEmployees);
+  const [rows, setRows] = useState<EmployeeListItem[]>([]);
+  const [positions, setPositions] = useState<PositionItem[]>([]);
+  const [storeOptions, setStoreOptions] = useState<Option[]>([]);
+  const [areaOptions, setAreaOptions] = useState<Option[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [areaFilter, setAreaFilter] = useState('Todas');
   const [statusFilter, setStatusFilter] = useState('Todos');
-  const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
-  const [draft, setDraft] = useState<EmployeeRow>(emptyEmployee);
+  const [hireOpened, { open: openHire, close: closeHire }] = useDisclosure(false);
+  const [editOpened, { open: openEdit, close: closeEdit }] = useDisclosure(false);
+  const [terminateOpened, { open: openTerminate, close: closeTerminate }] =
+    useDisclosure(false);
+  const [hireDraft, setHireDraft] = useState<HireDraft>(emptyHire);
+  const [editDraft, setEditDraft] = useState<EditDraft>(emptyEdit);
+  const [terminateTarget, setTerminateTarget] = useState<EmployeeListItem | null>(null);
+  const [terminateReason, setTerminateReason] = useState('');
 
-  // Empleados que cumplen la búsqueda y los filtros activos.
+  // Trae la plantilla y los catálogos que necesita el formulario.
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [employeePage, positionList] = await Promise.all([
+        listEmployees({ page: 1, pageSize: 100 }),
+        listPositions(),
+      ]);
+      setRows(employeePage.items);
+      setPositions(positionList.filter((position) => position.active));
+
+      // Las tiendas y áreas solo son visibles con permisos de organización.
+      const [stores, areas] = await Promise.all([
+        listStores({ page: 1, pageSize: 100 }).catch(() => null),
+        listAreas({ page: 1, pageSize: 100 }).catch(() => null),
+      ]);
+      setStoreOptions(
+        (stores?.items ?? [])
+          .filter((store) => store.active)
+          .map((store) => ({ value: String(store.id), label: store.name }))
+      );
+      setAreaOptions(
+        (areas?.items ?? [])
+          .filter((area) => area.active)
+          .map((area) => ({ value: String(area.id), label: area.name }))
+      );
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : 'No se pudo cargar la plantilla.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Empleados que cumplen la búsqueda y el filtro de estado.
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
       const matchesTerm =
         term.length === 0 ||
-        row.name.toLowerCase().includes(term) ||
-        row.code.toLowerCase().includes(term) ||
-        row.role.toLowerCase().includes(term);
-      const matchesArea = areaFilter === 'Todas' || row.area === areaFilter;
-      const matchesStatus = statusFilter === 'Todos' || row.status === statusFilter;
-      return matchesTerm && matchesArea && matchesStatus;
+        row.fullName.toLowerCase().includes(term) ||
+        (row.documentNumber ?? '').toLowerCase().includes(term) ||
+        (row.positionName ?? '').toLowerCase().includes(term) ||
+        (row.email ?? '').toLowerCase().includes(term);
+      const matchesStatus =
+        statusFilter === 'Todos' ||
+        (statusFilter === 'Activos' ? row.active : !row.active);
+      return matchesTerm && matchesStatus;
     });
-  }, [rows, search, areaFilter, statusFilter]);
+  }, [rows, search, statusFilter]);
 
   // Indicadores de la parte superior.
-  const activeCount = rows.filter((row) => row.status === 'Activo').length;
-  const awayCount = rows.filter(
-    (row) => row.status === 'Vacaciones' || row.status === 'Incapacidad'
-  ).length;
+  const activeCount = rows.filter((row) => row.active).length;
+  const inactiveCount = rows.filter((row) => !row.active).length;
   const monthlyPayroll = rows
-    .filter((row) => row.status !== 'Baja')
+    .filter((row) => row.active)
     .reduce((sum, row) => sum + row.salary, 0);
 
-  // Abre el formulario vacío para registrar un empleado.
+  // Abre el formulario vacío de contratación.
   const handleCreate = () => {
-    setDraft(emptyEmployee);
-    openForm();
-  };
-
-  // Abre el formulario con los datos del empleado seleccionado.
-  const handleEdit = (row: EmployeeRow) => {
-    setDraft({ ...row });
-    openForm();
-  };
-
-  // Guarda el borrador: reemplaza si existe o agrega un empleado nuevo.
-  const handleSave = () => {
-    if (!draft.name.trim()) return;
-    setRows((current) => {
-      const exists = current.some((row) => row.id === draft.id);
-      if (exists) {
-        return current.map((row) => (row.id === draft.id ? draft : row));
-      }
-      return [{ ...draft, id: `em-${Date.now()}` }, ...current];
+    setHireDraft({
+      ...emptyHire,
+      positionId: positions[0] ? String(positions[0].id) : '',
+      storeId: storeOptions[0]?.value ?? '',
+      workAreaId: areaOptions[0]?.value ?? '',
     });
-    closeForm();
+    openHire();
   };
 
-  // Quita el empleado de la tabla.
-  const handleDelete = (id: string) => {
-    setRows((current) => current.filter((row) => row.id !== id));
+  // Contrata al empleado y crea su cuenta con contraseña temporal.
+  const handleHire = async () => {
+    const required = [
+      hireDraft.documentNumber,
+      hireDraft.phone,
+      hireDraft.firstName,
+      hireDraft.firstSurname,
+      hireDraft.email,
+      hireDraft.positionId,
+      hireDraft.temporaryPassword,
+    ];
+
+    if (required.some((value) => !value.trim()) || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await hireEmployee({
+        documentNumber: hireDraft.documentNumber.trim(),
+        phone: hireDraft.phone.trim(),
+        firstName: hireDraft.firstName.trim(),
+        middleName: hireDraft.middleName.trim() || null,
+        firstSurname: hireDraft.firstSurname.trim(),
+        secondSurname: hireDraft.secondSurname.trim() || null,
+        email: hireDraft.email.trim(),
+        positionId: Number(hireDraft.positionId),
+        storeId: hireDraft.storeId ? Number(hireDraft.storeId) : null,
+        workAreaId: hireDraft.workAreaId ? Number(hireDraft.workAreaId) : null,
+        salary: hireDraft.salary,
+        hireDate: hireDraft.hireDate || null,
+        temporaryPassword: hireDraft.temporaryPassword,
+      });
+      closeHire();
+      await loadData();
+    } catch (hireError) {
+      setError(
+        hireError instanceof Error ? hireError.message : 'No se pudo contratar al empleado.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
+
+  // Carga los datos personales del empleado antes de editarlos.
+  const handleEdit = async (row: EmployeeListItem) => {
+    setError(null);
+    try {
+      const detail = await getEmployee(row.id);
+      setEditDraft({
+        id: detail.id,
+        firstName: detail.firstName,
+        middleName: detail.middleName ?? '',
+        firstSurname: detail.firstSurname,
+        secondSurname: detail.secondSurname ?? '',
+        email: detail.email ?? '',
+        phone: detail.phone ?? '',
+      });
+      openEdit();
+    } catch (detailError) {
+      setError(
+        detailError instanceof Error ? detailError.message : 'No se pudo abrir el empleado.'
+      );
+    }
+  };
+
+  // Guarda la corrección de los datos personales.
+  const handleSaveEdit = async () => {
+    if (!editDraft.firstName.trim() || !editDraft.firstSurname.trim() || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await updateEmployee(editDraft.id, {
+        firstName: editDraft.firstName.trim(),
+        middleName: editDraft.middleName.trim() || null,
+        firstSurname: editDraft.firstSurname.trim(),
+        secondSurname: editDraft.secondSurname.trim() || null,
+        email: editDraft.email.trim(),
+        phone: editDraft.phone.trim(),
+      });
+      closeEdit();
+      await loadData();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo guardar el empleado.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Abre el despido del empleado seleccionado.
+  const handleOpenTerminate = (row: EmployeeListItem) => {
+    setTerminateTarget(row);
+    setTerminateReason('');
+    openTerminate();
+  };
+
+  // Despide al empleado y bloquea su cuenta.
+  const handleTerminate = async () => {
+    if (!terminateTarget || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await terminateEmployee(terminateTarget.id, {
+        terminationDate: null,
+        reason: terminateReason.trim() || null,
+      });
+      closeTerminate();
+      setTerminateTarget(null);
+      await loadData();
+    } catch (terminateError) {
+      setError(
+        terminateError instanceof Error ? terminateError.message : 'No se pudo despedir.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="employeesPage">
@@ -207,6 +364,12 @@ function Employees() {
           Nuevo empleado
         </Button>
       </header>
+
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
 
       {/* Indicadores rápidos */}
       <div className="employeesStats">
@@ -228,15 +391,15 @@ function Employees() {
         </Paper>
         <Paper className="employeesStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Fuera de operación
+            Inactivos
           </Text>
-          <Text fw={700} size="lg" c="orange">
-            {awayCount}
+          <Text fw={700} size="lg" c="gray">
+            {inactiveCount}
           </Text>
         </Paper>
         <Paper className="employeesStatCard" p="sm" radius="md" withBorder>
           <Text size="xs" c="dimmed">
-            Nómina mensual
+            Planilla mensual
           </Text>
           <Text fw={700} size="lg">
             {formatMoney(monthlyPayroll)}
@@ -249,25 +412,17 @@ function Employees() {
         <Group className="employeesFilters" gap="sm">
           <TextInput
             className="employeesSearch"
-            placeholder="Buscar por nombre, código o puesto"
+            placeholder="Buscar por nombre, documento, cargo o correo"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todas', ...AREA_OPTIONS]}
-            value={areaFilter}
-            onChange={(value) => setAreaFilter(value ?? 'Todas')}
-            allowDeselect={false}
-            w={190}
-            aria-label="Filtrar por área"
-          />
-          <Select
-            data={['Todos', ...STATUS_OPTIONS]}
+            data={STATUS_FILTER_OPTIONS}
             value={statusFilter}
             onChange={(value) => setStatusFilter(value ?? 'Todos')}
             allowDeselect={false}
-            w={170}
+            w={160}
             aria-label="Filtrar por estado"
           />
           <Text size="xs" c="dimmed">
@@ -280,11 +435,10 @@ function Employees() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Empleado</Table.Th>
-                <Table.Th>Puesto</Table.Th>
-                <Table.Th>Área</Table.Th>
-                <Table.Th>Tienda</Table.Th>
+                <Table.Th>Cargo</Table.Th>
+                <Table.Th>Tienda / Área</Table.Th>
                 <Table.Th>Ingreso</Table.Th>
-                <Table.Th>Antigüedad</Table.Th>
+                <Table.Th>Salario</Table.Th>
                 <Table.Th>Estado</Table.Th>
                 <Table.Th />
               </Table.Tr>
@@ -294,24 +448,19 @@ function Employees() {
                 <Table.Tr key={row.id}>
                   <Table.Td>
                     <Text size="sm" fw={500}>
-                      {row.name}
+                      {row.fullName}
                     </Text>
                     <Text size="xs" c="dimmed">
-                      {row.code} · {row.email}
+                      {row.documentNumber || row.email || 'Sin documento'}
                     </Text>
                   </Table.Td>
-                  <Table.Td>{row.role}</Table.Td>
+                  <Table.Td>{row.positionName ?? '—'}</Table.Td>
+                  <Table.Td>{row.storeName ?? row.areaName ?? '—'}</Table.Td>
+                  <Table.Td>{formatDate(row.hireDate)}</Table.Td>
+                  <Table.Td>{formatMoney(row.salary)}</Table.Td>
                   <Table.Td>
-                    <Badge variant="outline" color="gray">
-                      {row.area}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>{row.store}</Table.Td>
-                  <Table.Td>{row.hiredAt || '—'}</Table.Td>
-                  <Table.Td>{getSeniority(row.hiredAt)}</Table.Td>
-                  <Table.Td>
-                    <Badge variant="light" color={STATUS_COLORS[row.status]}>
-                      {row.status}
+                    <Badge variant="light" color={row.active ? 'teal' : 'gray'}>
+                      {row.active ? 'Activo' : 'Inactivo'}
                     </Badge>
                   </Table.Td>
                   <Table.Td>
@@ -319,18 +468,19 @@ function Employees() {
                       <ActionIcon
                         variant="subtle"
                         color="gray"
-                        aria-label={`Editar empleado ${row.name}`}
-                        onClick={() => handleEdit(row)}
+                        aria-label={`Editar ${row.fullName}`}
+                        onClick={() => void handleEdit(row)}
                       >
                         <IconPencil size={16} />
                       </ActionIcon>
                       <ActionIcon
                         variant="subtle"
                         color="red"
-                        aria-label={`Eliminar empleado ${row.name}`}
-                        onClick={() => handleDelete(row.id)}
+                        aria-label={`Despedir ${row.fullName}`}
+                        onClick={() => handleOpenTerminate(row)}
+                        disabled={!row.active}
                       >
-                        <IconTrash size={16} />
+                        <IconUserOff size={16} />
                       </ActionIcon>
                     </Group>
                   </Table.Td>
@@ -338,7 +488,7 @@ function Employees() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={8}>
+                  <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay empleados con esos filtros.
                     </Text>
@@ -350,100 +500,251 @@ function Employees() {
         </div>
       </Paper>
 
-      {/* Formulario de alta y edición del empleado */}
-      <Modal
-        opened={formOpened}
-        onClose={closeForm}
-        title={draft.id ? 'Editar empleado' : 'Nuevo empleado'}
-        centered
-      >
+      {/* Formulario de contratación */}
+      <Modal opened={hireOpened} onClose={closeHire} title="Nuevo empleado" centered size="lg">
         <Stack gap="sm">
-          <Group grow>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <TextInput
-              label="Código"
-              placeholder="EMP-009"
-              value={draft.code}
+              label="Documento"
+              value={hireDraft.documentNumber}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, code: event.currentTarget.value.toUpperCase() }))
+                setHireDraft((current) => ({
+                  ...current,
+                  documentNumber: event.currentTarget.value,
+                }))
+              }
+              required
+            />
+            <TextInput
+              label="Teléfono"
+              value={hireDraft.phone}
+              onChange={(event) =>
+                setHireDraft((current) => ({ ...current, phone: event.currentTarget.value }))
+              }
+              required
+            />
+            <TextInput
+              label="Primer nombre"
+              value={hireDraft.firstName}
+              onChange={(event) =>
+                setHireDraft((current) => ({
+                  ...current,
+                  firstName: event.currentTarget.value,
+                }))
+              }
+              required
+            />
+            <TextInput
+              label="Segundo nombre"
+              value={hireDraft.middleName}
+              onChange={(event) =>
+                setHireDraft((current) => ({
+                  ...current,
+                  middleName: event.currentTarget.value,
+                }))
               }
             />
             <TextInput
-              label="Nombre"
-              value={draft.name}
+              label="Primer apellido"
+              value={hireDraft.firstSurname}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, name: event.currentTarget.value }))
+                setHireDraft((current) => ({
+                  ...current,
+                  firstSurname: event.currentTarget.value,
+                }))
+              }
+              required
+            />
+            <TextInput
+              label="Segundo apellido"
+              value={hireDraft.secondSurname}
+              onChange={(event) =>
+                setHireDraft((current) => ({
+                  ...current,
+                  secondSurname: event.currentTarget.value,
+                }))
               }
             />
-          </Group>
+            <TextInput
+              label="Correo"
+              type="email"
+              value={hireDraft.email}
+              onChange={(event) =>
+                setHireDraft((current) => ({ ...current, email: event.currentTarget.value }))
+              }
+              required
+            />
+            <Select
+              label="Cargo"
+              data={positions.map((position) => ({
+                value: String(position.id),
+                label: `${position.name} · ${position.roleName}`,
+              }))}
+              value={hireDraft.positionId || null}
+              onChange={(value) =>
+                setHireDraft((current) => ({ ...current, positionId: value ?? '' }))
+              }
+              searchable
+              allowDeselect={false}
+              required
+            />
+            <Select
+              label="Tienda"
+              data={storeOptions}
+              value={hireDraft.storeId || null}
+              onChange={(value) =>
+                setHireDraft((current) => ({ ...current, storeId: value ?? '' }))
+              }
+              searchable
+              clearable
+            />
+            <Select
+              label="Área"
+              data={areaOptions}
+              value={hireDraft.workAreaId || null}
+              onChange={(value) =>
+                setHireDraft((current) => ({ ...current, workAreaId: value ?? '' }))
+              }
+              searchable
+              clearable
+            />
+            <NumberInput
+              label="Salario"
+              min={0}
+              thousandSeparator=","
+              prefix="$"
+              value={hireDraft.salary}
+              onChange={(value) =>
+                setHireDraft((current) => ({ ...current, salary: toNumber(value) }))
+              }
+            />
+            <TextInput
+              type="date"
+              label="Fecha de ingreso"
+              value={hireDraft.hireDate}
+              onChange={(event) =>
+                setHireDraft((current) => ({
+                  ...current,
+                  hireDate: event.currentTarget.value,
+                }))
+              }
+            />
+          </SimpleGrid>
           <TextInput
-            label="Puesto"
-            placeholder="Ej. Asesor de ventas"
-            value={draft.role}
+            label="Contraseña temporal"
+            description="El empleado debe cambiarla al entrar al sistema"
+            value={hireDraft.temporaryPassword}
             onChange={(event) =>
-              setDraft((current) => ({ ...current, role: event.currentTarget.value }))
+              setHireDraft((current) => ({
+                ...current,
+                temporaryPassword: event.currentTarget.value,
+              }))
+            }
+            required
+          />
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={closeHire}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void handleHire()} loading={saving}>
+              Contratar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Corrección de datos personales */}
+      <Modal opened={editOpened} onClose={closeEdit} title="Editar empleado" centered>
+        <Stack gap="sm">
+          <TextInput
+            label="Primer nombre"
+            value={editDraft.firstName}
+            onChange={(event) =>
+              setEditDraft((current) => ({ ...current, firstName: event.currentTarget.value }))
+            }
+            required
+          />
+          <TextInput
+            label="Segundo nombre"
+            value={editDraft.middleName}
+            onChange={(event) =>
+              setEditDraft((current) => ({ ...current, middleName: event.currentTarget.value }))
+            }
+          />
+          <TextInput
+            label="Primer apellido"
+            value={editDraft.firstSurname}
+            onChange={(event) =>
+              setEditDraft((current) => ({
+                ...current,
+                firstSurname: event.currentTarget.value,
+              }))
+            }
+            required
+          />
+          <TextInput
+            label="Segundo apellido"
+            value={editDraft.secondSurname}
+            onChange={(event) =>
+              setEditDraft((current) => ({
+                ...current,
+                secondSurname: event.currentTarget.value,
+              }))
             }
           />
           <TextInput
             label="Correo"
             type="email"
-            value={draft.email}
+            value={editDraft.email}
             onChange={(event) =>
-              setDraft((current) => ({ ...current, email: event.currentTarget.value }))
+              setEditDraft((current) => ({ ...current, email: event.currentTarget.value }))
             }
+            required
           />
-          <Group grow>
-            <Select
-              label="Área"
-              data={AREA_OPTIONS}
-              value={draft.area}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, area: value ?? AREA_OPTIONS[0]! }))
-              }
-              allowDeselect={false}
-            />
-            <Select
-              label="Tienda"
-              data={STORE_OPTIONS}
-              value={draft.store}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, store: value ?? STORE_OPTIONS[0]! }))
-              }
-              allowDeselect={false}
-            />
-          </Group>
-          <Group grow>
-            <TextInput
-              type="date"
-              label="Fecha de ingreso"
-              value={draft.hiredAt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, hiredAt: event.currentTarget.value }))
-              }
-            />
-            <NumberInput
-              label="Salario mensual"
-              min={0}
-              value={draft.salary}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, salary: toNumber(value) }))
-              }
-            />
-          </Group>
-          <Select
-            label="Situación"
-            data={STATUS_OPTIONS}
-            value={draft.status}
-            onChange={(value) =>
-              setDraft((current) => ({ ...current, status: (value as EmployeeStatus) ?? 'Activo' }))
+          <TextInput
+            label="Teléfono"
+            value={editDraft.phone}
+            onChange={(event) =>
+              setEditDraft((current) => ({ ...current, phone: event.currentTarget.value }))
             }
-            allowDeselect={false}
+            required
           />
           <Group justify="flex-end" mt="xs">
-            <Button variant="default" onClick={closeForm}>
+            <Button variant="default" onClick={closeEdit}>
               Cancelar
             </Button>
-            <Button onClick={handleSave} disabled={!draft.name.trim()}>
+            <Button onClick={() => void handleSaveEdit()} loading={saving}>
               Guardar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Despido del empleado */}
+      <Modal
+        opened={terminateOpened}
+        onClose={closeTerminate}
+        title={terminateTarget ? `Despedir a ${terminateTarget.fullName}` : 'Despedir'}
+        centered
+      >
+        <Stack gap="sm">
+          <Text size="sm">
+            Se cierra la asignación vigente y se bloquea la cuenta del empleado. Esta acción no
+            se puede deshacer desde la aplicación.
+          </Text>
+          <Textarea
+            label="Motivo"
+            autosize
+            minRows={2}
+            value={terminateReason}
+            onChange={(event) => setTerminateReason(event.currentTarget.value)}
+          />
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={closeTerminate}>
+              Cancelar
+            </Button>
+            <Button color="red" onClick={() => void handleTerminate()} loading={saving}>
+              Despedir
             </Button>
           </Group>
         </Stack>
