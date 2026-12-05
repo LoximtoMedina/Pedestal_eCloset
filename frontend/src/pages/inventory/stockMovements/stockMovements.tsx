@@ -1,8 +1,9 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE MOVIMIENTOS
    ========================================================================== */
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Badge,
   Button,
   Group,
@@ -18,152 +19,179 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
+  IconAlertCircle,
   IconArrowDownLeft,
   IconArrowUpRight,
   IconArrowsExchange,
   IconPlus,
   IconSearch,
-  IconSettings,
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import {
+  createMovement,
+  listMovements,
+  listRacks,
+  listStock,
+  type StockMovementItem,
+} from '../../../services/inventoryService';
 import './stockMovements.css';
 
 /* ==========================================================================
-   2. TIPOS DE DATOS DE LOS MOVIMIENTOS
+   2. TIPOS Y AYUDANTES DE LOS MOVIMIENTOS
    ========================================================================== */
 
-// Tipos de movimiento que registra el inventario.
-type MovementType = 'Entrada' | 'Salida' | 'Transferencia' | 'Ajuste';
+// Operaciones que se pueden registrar desde el formulario.
+type FormMovementType = 'TRANSFER' | 'ADJUST_IN' | 'ADJUST_OUT';
 
-// Un movimiento de mercancía entre tiendas, proveedor o punto de venta.
-interface StockMovement {
-  id: string;
-  date: string;
-  type: MovementType;
-  product: string;
-  sku: string;
-  quantity: number; // positivo entra, negativo sale
-  origin: string;
-  destination: string;
-  responsible: string;
-  reference: string;
-}
+// Etiqueta en español de cada tipo de movimiento de la base de datos.
+const TYPE_LABELS: Record<string, string> = {
+  TRANSFER: 'Transferencia',
+  ADJUST: 'Ajuste',
+  SALE: 'Venta',
+  PURCHASE: 'Compra',
+};
 
-// Datos del formulario de registro.
+const TYPE_COLORS: Record<string, string> = {
+  TRANSFER: 'blue',
+  ADJUST: 'yellow',
+  SALE: 'red',
+  PURCHASE: 'teal',
+};
+
+// Formulario de registro.
 interface MovementDraft {
-  type: MovementType;
-  sku: string;
+  type: FormMovementType;
+  variantId: string;
   quantity: number;
-  origin: string;
-  destination: string;
+  fromCubicleId: string;
+  toCubicleId: string;
+  reason: string;
 }
 
-/* ==========================================================================
-   3. CATÁLOGOS Y DATOS DE EJEMPLO
-   ========================================================================== */
-
-// Tiendas y proveedores que pueden aparecer como origen o destino.
-const LOCATION_OPTIONS = [
-  'Tienda Centro',
-  'Tienda Plaza Norte',
-  'Tienda Galerías',
-  'Bodega Central',
-  'Proveedor Nacional',
-  'Punto de venta',
-];
-
-// Productos disponibles para registrar un movimiento (SKU como valor).
-const SKU_OPTIONS = [
-  { value: 'SKU-PE-BEI-M', label: 'Playera Essential · Beige · M' },
-  { value: 'SKU-SM-BLA-M', label: 'Sudadera Minimal · Blanco · M' },
-  { value: 'SKU-PC-CAF-L', label: 'Pantalón Cargo · Café · L' },
-  { value: 'SKU-GC-NEG-U', label: 'Gorra Classic · Negro · Única' },
-  { value: 'SKU-CH-NEG-M', label: 'Chaqueta Urban · Negro · M' },
-  { value: 'SKU-PO-VER-L', label: 'Playera Oversize · Verde oliva · L' },
-  { value: 'SKU-SB-NEG-S', label: 'Short Basic · Negro · S' },
-  { value: 'SKU-SG-GRI-M', label: 'Sudadera Graphic · Gris · M' },
-];
-
-// Color de la píldora de cada tipo de movimiento.
-const TYPE_COLORS: Record<MovementType, string> = {
-  Entrada: 'teal',
-  Salida: 'red',
-  Transferencia: 'blue',
-  Ajuste: 'yellow',
-};
-
-// Tipos que se pueden registrar desde el formulario.
-const TYPE_FILTER_OPTIONS = ['Todos', 'Entrada', 'Salida', 'Transferencia', 'Ajuste'];
-const FORM_TYPE_OPTIONS = ['Entrada', 'Salida', 'Transferencia'];
-
-// Datos de ejemplo mientras no existe la API de inventario.
-const initialMovements: StockMovement[] = [
-  { id: 'mv-1', date: '2026-11-29 16:42', type: 'Transferencia', product: 'Playera Essential', sku: 'SKU-PE-BEI-M', quantity: 12, origin: 'Tienda Centro', destination: 'Tienda Plaza Norte', responsible: 'Valeria Mendoza', reference: 'MOV-014' },
-  { id: 'mv-2', date: '2026-11-29 11:05', type: 'Salida', product: 'Pantalón Cargo', sku: 'SKU-PC-CAF-L', quantity: -3, origin: 'Tienda Centro', destination: 'Punto de venta', responsible: 'POS Centro', reference: 'VENTA-2291' },
-  { id: 'mv-3', date: '2026-11-29 09:30', type: 'Entrada', product: 'Gorra Classic', sku: 'SKU-GC-NEG-U', quantity: 40, origin: 'Proveedor Nacional', destination: 'Bodega Central', responsible: 'Almacén Central', reference: 'COMPRA-118' },
-  { id: 'mv-4', date: '2026-11-28 17:12', type: 'Ajuste', product: 'Sudadera Minimal', sku: 'SKU-SM-BLA-M', quantity: -2, origin: 'Bodega Central', destination: '—', responsible: 'Sofía Castellanos', reference: 'AJU-032' },
-  { id: 'mv-5', date: '2026-11-28 10:48', type: 'Salida', product: 'Playera Oversize', sku: 'SKU-PO-VER-L', quantity: -1, origin: 'Tienda Galerías', destination: 'Punto de venta', responsible: 'POS Galerías', reference: 'VENTA-2287' },
-  { id: 'mv-6', date: '2026-11-27 15:20', type: 'Entrada', product: 'Chaqueta Urban', sku: 'SKU-CH-NEG-M', quantity: 14, origin: 'Proveedor Nacional', destination: 'Tienda Plaza Norte', responsible: 'Almacén Central', reference: 'COMPRA-117' },
-  { id: 'mv-7', date: '2026-11-27 08:55', type: 'Transferencia', product: 'Short Basic', sku: 'SKU-SB-NEG-S', quantity: 6, origin: 'Tienda Centro', destination: 'Tienda Galerías', responsible: 'Valeria Mendoza', reference: 'MOV-013' },
-  { id: 'mv-8', date: '2026-11-26 18:02', type: 'Ajuste', product: 'Playera Essential', sku: 'SKU-PE-NEG-S', quantity: -4, origin: 'Tienda Centro', destination: '—', responsible: 'Sofía Castellanos', reference: 'AJU-031' },
-];
-
-// Formulario vacío que se usa al abrir el registro de movimiento.
 const emptyDraft: MovementDraft = {
-  type: 'Entrada',
-  sku: SKU_OPTIONS[0]!.value,
+  type: 'TRANSFER',
+  variantId: '',
   quantity: 1,
-  origin: LOCATION_OPTIONS[4]!,
-  destination: LOCATION_OPTIONS[3]!,
+  fromCubicleId: '',
+  toCubicleId: '',
+  reason: '',
 };
 
-/* ==========================================================================
-   4. AYUDANTES
-   ========================================================================== */
+// Opciones de variante y de cubículo para el formulario.
+interface VariantOption {
+  value: string;
+  label: string;
+}
+
+interface CubicleOption {
+  value: string;
+  label: string;
+}
 
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>
   typeof value === 'number' ? value : Number(value) || 0;
 
-// Fecha y hora actuales con el formato de la tabla.
-const currentStamp = () => {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
-    now.getHours()
-  )}:${pad(now.getMinutes())}`;
+// Fecha y hora legibles para la tabla.
+const formatDateTime = (value: string) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString('es-HN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 };
-
-// Nombre del producto a partir del SKU elegido en el formulario.
-const productNameFromSku = (sku: string) =>
-  SKU_OPTIONS.find((option) => option.value === sku)?.label.split(' · ')[0] ?? sku;
 
 // Icono que acompaña a cada tipo de movimiento.
-const typeIcon = (type: MovementType) => {
-  if (type === 'Entrada') return <IconArrowDownLeft size={12} />;
-  if (type === 'Salida') return <IconArrowUpRight size={12} />;
-  if (type === 'Transferencia') return <IconArrowsExchange size={12} />;
-  return <IconSettings size={12} />;
+const typeIcon = (type: string) => {
+  if (type === 'TRANSFER') return <IconArrowsExchange size={12} />;
+  if (type === 'ADJUST') return <IconArrowDownLeft size={12} />;
+  return <IconArrowUpRight size={12} />;
 };
 
-// Cantidad con signo y color según el sentido del movimiento.
-const quantityLabel = (movement: StockMovement) =>
-  movement.quantity > 0 ? `+${movement.quantity}` : String(movement.quantity);
+// Cantidad con signo según el sentido del movimiento.
+const quantityLabel = (movement: StockMovementItem) => {
+  const signed =
+    movement.fromCubicleId !== null && movement.toCubicleId === null
+      ? -Math.abs(movement.quantity)
+      : Math.abs(movement.quantity);
+  return signed > 0 ? `+${signed}` : String(signed);
+};
 
 /* ==========================================================================
-   5. COMPONENTE PRINCIPAL
+   3. COMPONENTE PRINCIPAL
    ========================================================================== */
 function StockMovements() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
-  const [movements, setMovements] = useState<StockMovement[]>(initialMovements);
+  const [movements, setMovements] = useState<StockMovementItem[]>([]);
+  const [variants, setVariants] = useState<VariantOption[]>([]);
+  const [cubicles, setCubicles] = useState<CubicleOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('Todos');
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
   const [draft, setDraft] = useState<MovementDraft>(emptyDraft);
+
+  // Trae los movimientos, las variantes y los cubículos disponibles.
+  const loadData = useCallback(async () => {
+    try {
+      setError(null);
+      const [movementPage, stockPage, racks] = await Promise.all([
+        listMovements({ page: 1, pageSize: 100 }),
+        listStock({ page: 1, pageSize: 100 }),
+        listRacks(),
+      ]);
+      setMovements(movementPage.items);
+      setVariants(
+        stockPage.items.map((item) => ({
+          value: String(item.clotheVariantId),
+          label: `${item.clotheName} · ${item.sizeName} · ${item.colorName} (${item.sku})`,
+        }))
+      );
+      setCubicles(
+        racks.flatMap((rack) =>
+          rack.cubicles
+            .filter((cubicle) => cubicle.active)
+            .map((cubicle) => ({
+              value: String(cubicle.id),
+              label: `${rack.rackNumber} · ${cubicle.cubicleNumber}${
+                cubicle.name ? ` (${cubicle.name})` : ''
+              }`,
+            }))
+        )
+      );
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'No se pudieron cargar los movimientos.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Tipos presentes en los datos, para el filtro.
+  const typeOptions = useMemo(
+    () => ['Todos', ...new Set(movements.map((movement) => TYPE_LABELS[movement.movementType] ?? movement.movementType))],
+    [movements]
+  );
 
   // Movimientos que cumplen la búsqueda y el filtro de tipo.
   const filteredMovements = useMemo(() => {
@@ -171,50 +199,80 @@ function StockMovements() {
     return movements.filter((movement) => {
       const matchesTerm =
         term.length === 0 ||
-        movement.product.toLowerCase().includes(term) ||
+        movement.clotheName.toLowerCase().includes(term) ||
         movement.sku.toLowerCase().includes(term) ||
-        movement.reference.toLowerCase().includes(term) ||
-        movement.responsible.toLowerCase().includes(term);
-      const matchesType = typeFilter === 'Todos' || movement.type === typeFilter;
+        (movement.reason ?? '').toLowerCase().includes(term) ||
+        (movement.employeeName ?? '').toLowerCase().includes(term);
+      const matchesType =
+        typeFilter === 'Todos' ||
+        (TYPE_LABELS[movement.movementType] ?? movement.movementType) === typeFilter;
       return matchesTerm && matchesType;
     });
   }, [movements, search, typeFilter]);
 
-  // Resumen del encabezado: cuántos movimientos hubo y cuántas unidades entraron.
+  // Resumen del encabezado: unidades que entraron y que salieron.
   const totalIn = movements
-    .filter((movement) => movement.quantity > 0)
-    .reduce((sum, movement) => sum + movement.quantity, 0);
+    .filter((movement) => movement.fromCubicleId === null)
+    .reduce((sum, movement) => sum + Math.abs(movement.quantity), 0);
   const totalOut = movements
-    .filter((movement) => movement.quantity < 0)
+    .filter((movement) => movement.toCubicleId === null)
     .reduce((sum, movement) => sum + Math.abs(movement.quantity), 0);
 
   // Abre el formulario en blanco.
   const handleOpenCreate = () => {
-    setDraft(emptyDraft);
+    setDraft({
+      ...emptyDraft,
+      variantId: variants[0]?.value ?? '',
+      fromCubicleId: cubicles[0]?.value ?? '',
+      toCubicleId: cubicles[0]?.value ?? '',
+    });
     openForm();
   };
 
-  // Guarda el movimiento nuevo arriba de la lista.
-  const handleSave = () => {
-    const quantity =
-      draft.type === 'Salida' ? -Math.abs(draft.quantity) : Math.abs(draft.quantity);
+  // Registra el movimiento contra la API (TRANSFER o ADJUST).
+  const handleSave = async () => {
+    if (!draft.variantId || draft.quantity < 1 || saving) return;
 
-    const newMovement: StockMovement = {
-      id: `mv-${Date.now()}`,
-      date: currentStamp(),
-      type: draft.type,
-      product: productNameFromSku(draft.sku),
-      sku: draft.sku,
-      quantity,
-      origin: draft.origin,
-      destination: draft.destination,
-      responsible: 'Almacén Central',
-      reference: `MOV-${String(movements.length + 1).padStart(3, '0')}`,
-    };
+    setSaving(true);
+    setError(null);
+    try {
+      const isAdjust = draft.type !== 'TRANSFER';
+      const isOutput = draft.type === 'ADJUST_OUT';
 
-    setMovements((current) => [newMovement, ...current]);
-    closeForm();
+      if (isAdjust && isOutput && !draft.reason.trim()) {
+        throw new Error('Una merma necesita un motivo.');
+      }
+      if (!isOutput && !draft.toCubicleId) {
+        throw new Error('Selecciona el cubículo de destino.');
+      }
+      if (draft.type !== 'ADJUST_IN' && !draft.fromCubicleId) {
+        throw new Error('Selecciona el cubículo de origen.');
+      }
+
+      await createMovement({
+        movementType: isAdjust ? 'ADJUST' : 'TRANSFER',
+        clotheVariantId: Number(draft.variantId),
+        quantity: Math.abs(draft.quantity),
+        fromCubicleId:
+          draft.type === 'ADJUST_IN' ? null : Number(draft.fromCubicleId),
+        toCubicleId: isOutput ? null : Number(draft.toCubicleId),
+        reason: draft.reason.trim() || null,
+      });
+
+      closeForm();
+      await loadData();
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'No se pudo registrar el movimiento.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return <PageSkeleton variant="list" />;
+  }
 
   return (
     <section className="movementsPage">
@@ -226,8 +284,8 @@ function StockMovements() {
           </Text>
           <Title order={3}>Movimientos de mercancía</Title>
           <Text size="sm" c="dimmed">
-            {movements.length} movimientos · {totalIn} unidades entraron · {totalOut}{' '}
-            unidades salieron
+            {movements.length} movimientos · {totalIn} unidades entraron · {totalOut} unidades
+            salieron
           </Text>
         </div>
         <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
@@ -235,18 +293,24 @@ function StockMovements() {
         </Button>
       </header>
 
+      {error && (
+        <Alert color="red" icon={<IconAlertCircle size={16} />} mb="sm">
+          {error}
+        </Alert>
+      )}
+
       {/* Tabla con su barra de filtros */}
       <Paper p="md" radius="md" withBorder>
         <Group className="movementsFilters" gap="sm">
           <TextInput
             className="movementsSearch"
-            placeholder="Buscar por producto, SKU, referencia o responsable"
+            placeholder="Buscar por producto, SKU, motivo o responsable"
             leftSection={<IconSearch size={16} />}
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={TYPE_FILTER_OPTIONS}
+            data={typeOptions}
             value={typeFilter}
             onChange={(value) => setTypeFilter(value ?? 'Todos')}
             allowDeselect={false}
@@ -269,47 +333,55 @@ function StockMovements() {
                 <Table.Th>Origen</Table.Th>
                 <Table.Th>Destino</Table.Th>
                 <Table.Th>Responsable</Table.Th>
-                <Table.Th>Referencia</Table.Th>
+                <Table.Th>Motivo</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {filteredMovements.map((movement) => (
-                <Table.Tr key={movement.id}>
-                  <Table.Td>
-                    <Text size="sm">{movement.date}</Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Badge
-                      variant="light"
-                      color={TYPE_COLORS[movement.type]}
-                      leftSection={typeIcon(movement.type)}
-                    >
-                      {movement.type}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm" fw={500}>
-                      {movement.product}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {movement.sku}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="sm" fw={600} className={`movementQty movementQty--${movement.type.toLowerCase()}`}>
-                      {quantityLabel(movement)}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>{movement.origin}</Table.Td>
-                  <Table.Td>{movement.destination}</Table.Td>
-                  <Table.Td>{movement.responsible}</Table.Td>
-                  <Table.Td>
-                    <Text size="xs" c="dimmed" className="movementReference">
-                      {movement.reference}
-                    </Text>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
+              {filteredMovements.map((movement) => {
+                const typeLabel = TYPE_LABELS[movement.movementType] ?? movement.movementType;
+
+                return (
+                  <Table.Tr key={movement.id}>
+                    <Table.Td>
+                      <Text size="sm">{formatDateTime(movement.registrationDate)}</Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Badge
+                        variant="light"
+                        color={TYPE_COLORS[movement.movementType] ?? 'gray'}
+                        leftSection={typeIcon(movement.movementType)}
+                      >
+                        {typeLabel}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="sm" fw={500}>
+                        {movement.clotheName}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {movement.sku}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Text
+                        size="sm"
+                        fw={600}
+                        className={`movementQty movementQty--${movement.movementType.toLowerCase()}`}
+                      >
+                        {quantityLabel(movement)}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>{movement.fromCubicleName ?? '—'}</Table.Td>
+                    <Table.Td>{movement.toCubicleName ?? '—'}</Table.Td>
+                    <Table.Td>{movement.employeeName ?? '—'}</Table.Td>
+                    <Table.Td>
+                      <Text size="xs" c="dimmed" className="movementReference">
+                        {movement.reason ?? '—'}
+                      </Text>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
               {filteredMovements.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={8}>
@@ -329,50 +401,81 @@ function StockMovements() {
         <Stack gap="sm">
           <Select
             label="Tipo de movimiento"
-            data={FORM_TYPE_OPTIONS}
+            data={[
+              { value: 'TRANSFER', label: 'Transferencia entre cubículos' },
+              { value: 'ADJUST_IN', label: 'Ajuste de entrada' },
+              { value: 'ADJUST_OUT', label: 'Ajuste de salida (merma)' },
+            ]}
             value={draft.type}
             onChange={(value) =>
-              setDraft({ ...draft, type: (value as MovementType) ?? draft.type })
+              setDraft((current) => ({
+                ...current,
+                type: (value as FormMovementType) ?? current.type,
+              }))
             }
             allowDeselect={false}
             required
           />
           <Select
             label="Producto"
-            data={SKU_OPTIONS}
-            value={draft.sku}
-            onChange={(value) => setDraft({ ...draft, sku: value ?? draft.sku })}
-            allowDeselect={false}
+            placeholder="Selecciona la variante"
+            data={variants}
+            value={draft.variantId || null}
+            onChange={(value) =>
+              setDraft((current) => ({ ...current, variantId: value ?? '' }))
+            }
             searchable
+            allowDeselect={false}
             required
           />
           <NumberInput
             label="Cantidad"
             min={1}
             value={draft.quantity}
-            onChange={(value) => setDraft({ ...draft, quantity: toNumber(value) })}
-          />
-          <Select
-            label="Origen"
-            data={LOCATION_OPTIONS}
-            value={draft.origin}
-            onChange={(value) => setDraft({ ...draft, origin: value ?? draft.origin })}
-            allowDeselect={false}
-          />
-          <Select
-            label="Destino"
-            data={LOCATION_OPTIONS}
-            value={draft.destination}
             onChange={(value) =>
-              setDraft({ ...draft, destination: value ?? draft.destination })
+              setDraft((current) => ({ ...current, quantity: toNumber(value) }))
             }
-            allowDeselect={false}
+          />
+          {draft.type !== 'ADJUST_IN' && (
+            <Select
+              label="Cubículo de origen"
+              data={cubicles}
+              value={draft.fromCubicleId || null}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, fromCubicleId: value ?? '' }))
+              }
+              searchable
+              allowDeselect={false}
+            />
+          )}
+          {draft.type !== 'ADJUST_OUT' && (
+            <Select
+              label="Cubículo de destino"
+              data={cubicles}
+              value={draft.toCubicleId || null}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, toCubicleId: value ?? '' }))
+              }
+              searchable
+              allowDeselect={false}
+            />
+          )}
+          <TextInput
+            label="Motivo"
+            placeholder={draft.type === 'ADJUST_OUT' ? 'Obligatorio en una merma' : 'Opcional'}
+            value={draft.reason}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, reason: event.currentTarget.value }))
+            }
+            required={draft.type === 'ADJUST_OUT'}
           />
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button onClick={handleSave}>Registrar</Button>
+            <Button onClick={() => void handleSave()} loading={saving}>
+              Registrar
+            </Button>
           </Group>
         </Stack>
       </Modal>
