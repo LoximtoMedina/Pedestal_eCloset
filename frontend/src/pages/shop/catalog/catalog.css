@@ -40,8 +40,9 @@
     position: relative;
     display: flex;
     align-items: center;
-    /* alto suficiente para que el perchero y el pedestal entren completos a 1440px */
-    min-height: 520px;
+    /* la altura acompaña al ancho: el encuadre no cambia en ninguna pantalla */
+    aspect-ratio: 2.75 / 1;
+    min-height: 320px;
     overflow: hidden;
     background: #ebe7e1;
 }
@@ -507,6 +508,7 @@
     }
 
     .catalog-hero {
+        aspect-ratio: auto;
         min-height: 260px;
     }
 
