@@ -27,12 +27,13 @@ export interface LoginCredentials {
 interface LoginProps {
   onSubmit?: (credentials: LoginCredentials) => void;
   onRegisterClick?: () => void;
+  errorMessage?: string | null; // se muestra cuando el acceso falla
 }
 
 /* ==========================================================================
    3. COMPONENTE DE INICIO DE SESIÓN (LOGIN)
    ========================================================================== */
-function Login({ onSubmit, onRegisterClick }: LoginProps) {
+function Login({ onSubmit, onRegisterClick, errorMessage }: LoginProps) {
   const viewport = useViewportType();
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -102,6 +103,13 @@ function Login({ onSubmit, onRegisterClick }: LoginProps) {
                 label: 'loginCheckboxLabel',
               }}
             />
+
+            {/* error del backend: credenciales inválidas, cuenta bloqueada, etc. */}
+            {errorMessage && (
+              <p className="loginError" role="alert">
+                {errorMessage}
+              </p>
+            )}
 
             <Button
               type="submit"

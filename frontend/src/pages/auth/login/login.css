@@ -75,6 +75,23 @@
   cursor: pointer;
 }
 
+.loginError {
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--error-border);
+  border-radius: 8px;
+  background-color: var(--error-bg);
+  color: var(--error-text);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+:root[data-mantine-color-scheme='dark'] .loginError {
+  border-color: hsl(0, 40%, 34%);
+  background-color: hsl(0, 45%, 16%);
+  color: hsl(0, 70%, 82%);
+}
+
 .loginSubmitBtn {
   margin-top: 0.5rem;
   height: 2.75rem;

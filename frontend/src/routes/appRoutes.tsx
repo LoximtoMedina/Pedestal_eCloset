@@ -1,6 +1,7 @@
 /* ==========================================================================
 1. DEPENDENCIAS DE ENRUTAMIENTO Y CONTEXTO DE SESIÓN
    ========================================================================== */
+import { useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
 import {
@@ -77,6 +78,8 @@ import Profile from '../pages/user/profile/profile';
 function AppRoutes() {
   const { isAuthenticated, user, login, register } = useAuth();
   const navigate = useNavigate();
+  // error visible del formulario de acceso (credenciales inválidas, cuenta bloqueada...)
+  const [loginError, setLoginError] = useState<string | null>(null);
   // "Resumen General" siempre lleva al resumen del alcance del rol; no se usa
   // initialRoute porque el backend manda a los jefes de tienda al punto de venta.
   const dashboardTarget = getDashboardRoute(user?.roles?.[0]);
@@ -91,18 +94,25 @@ function AppRoutes() {
             <Navigate to="/" replace />
           ) : (
             <Login
+              errorMessage={loginError}
               onRegisterClick={() => navigate('/signup')}
               onSubmit={(credentials) => {
                 // inicia sesión contra el backend con el correo y la contraseña del formulario
+                setLoginError(null);
                 void login({
                   identifier: credentials.email,
                   password: credentials.password,
                   rememberMe: credentials.rememberMe,
                 })
                   .then(() => navigate('/'))
-                  .catch((error: unknown) =>
-                    console.error('No se pudo iniciar sesión:', error)
-                  );
+                  .catch((error: unknown) => {
+                    // el backend responde «Usuario o contraseña incorrectos.» u otro detalle
+                    setLoginError(
+                      error instanceof Error && error.message.trim()
+                        ? error.message
+                        : 'No se pudo iniciar sesión. Intenta de nuevo.'
+                    );
+                  });
               }}
             />
           )
