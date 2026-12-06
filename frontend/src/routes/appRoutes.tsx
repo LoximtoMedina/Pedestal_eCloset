@@ -42,6 +42,9 @@ import TryOn from '../pages/ecloset/tryOn/tryOn';
 // Ruta de Home
 import Home from '../pages/home/home';
 
+// Ruta de Legal
+import Legal from '../pages/legal/legal';
+
 // Ruta de HR
 import Employees from '../pages/hr/employees/employees';
 import PayRoll from '../pages/hr/payRoll/payRoll';
@@ -165,6 +168,9 @@ function AppRoutes() {
         {/* Shop */}
         <Route path="/shop/catalog" element={<Catalog />} />
         <Route path="/shop/catalog/product-detail/:id" element={<ProductDetail />} />
+
+        {/* Legal */}
+        <Route path="/legal" element={<Legal />} />
       </Route>
 
       <Route element={<ProtectedRoute />}>

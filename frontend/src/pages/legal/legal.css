@@ -1,0 +1,212 @@
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap");
+
+/* ===================================
+   TOKENS DE LA PÁGINA
+   Comparte la paleta de la tienda (catálogo, carrito, pedidos y checkout).
+=================================== */
+
+.legal-page {
+    --bg: #faf9f7;
+    --surface: #ffffff;
+    --ink: #1c1b1a;
+    --text: #3a3835;
+    --muted: #6f6b66;
+    --line: #e8e3dc;
+    --brown: #705344;
+    --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+
+    background: var(--bg);
+    color: var(--ink);
+    /* deja libre el header fijo */
+    padding: calc(var(--header-height) + 2rem) 0 4rem;
+    min-height: 70vh;
+}
+
+.legal-container {
+    width: 90%;
+    max-width: 1060px;
+    margin: 0 auto;
+}
+
+/* ===================================
+   ENCABEZADO
+=================================== */
+
+.legal-head {
+    margin-bottom: 2rem;
+}
+
+.legal-eyebrow {
+    margin: 0 0 0.4rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.legal-head h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(2.2rem, 4vw, 3rem);
+    line-height: 1.1;
+}
+
+.legal-intro {
+    max-width: 62ch;
+    margin: 0.5rem 0 0;
+    color: var(--muted);
+}
+
+.legal-updated {
+    margin: 0.75rem 0 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+/* ===================================
+   LAYOUT: ÍNDICE + DOCUMENTO
+=================================== */
+
+.legal-layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+}
+
+.legal-toc {
+    position: sticky;
+    top: calc(var(--header-height) + 1.5rem);
+    padding: 1.1rem 1.2rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+
+    h2 {
+        margin: 0 0 0.7rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+    }
+
+    ol {
+        display: grid;
+        gap: 0.45rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    a {
+        color: var(--ink);
+        font-size: 0.85rem;
+        text-decoration: none;
+    }
+
+    a:hover {
+        color: var(--brown);
+        text-decoration: underline;
+    }
+}
+
+.legal-body {
+    display: grid;
+    gap: 1rem;
+}
+
+.legal-section {
+    padding: 1.4rem 1.5rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    /* el header es fijo: al llegar por ancla el título no queda tapado */
+    scroll-margin-top: calc(var(--header-height) + 1.5rem);
+
+    h2 {
+        margin: 0 0 0.65rem;
+        font-family: var(--font-display);
+        font-size: 1.35rem;
+        font-weight: 600;
+        line-height: 1.25;
+    }
+
+    p,
+    li {
+        font-size: 0.92rem;
+        line-height: 1.6;
+        color: var(--text);
+    }
+
+    p {
+        margin: 0 0 0.7rem;
+    }
+
+    p:last-child {
+        margin-bottom: 0;
+    }
+
+    ul {
+        display: grid;
+        gap: 0.35rem;
+        margin: 0 0 0.7rem;
+        padding-left: 1.15rem;
+    }
+
+    strong {
+        color: var(--ink);
+    }
+
+    a {
+        color: var(--brown);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+
+    a:hover {
+        color: var(--brown-dark, var(--brown));
+    }
+}
+
+/* aviso destacado al final del documento */
+.legal-note {
+    padding: 0.85rem 1rem;
+    border-left: 3px solid var(--brown);
+    border-radius: 0 8px 8px 0;
+    background: #f5f1ec;
+    font-size: 0.88rem;
+}
+
+/* ===================================
+   PANTALLAS CHICAS
+=================================== */
+
+@media (max-width: 900px) {
+    .legal-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .legal-toc {
+        position: static;
+    }
+
+    .legal-toc ol {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .legal-page {
+        padding: calc(var(--header-height) + 1.5rem) 0 3rem;
+    }
+
+    .legal-section {
+        padding: 1.2rem 1.15rem;
+    }
+
+    .legal-toc ol {
+        grid-template-columns: 1fr;
+    }
+}

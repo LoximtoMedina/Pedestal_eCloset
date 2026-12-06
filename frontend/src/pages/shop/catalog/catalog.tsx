@@ -23,21 +23,61 @@ const PAGE_SIZE = 24;
 
 type SortOrder = "popular" | "newest" | "price-asc" | "price-desc";
 
+// cortes redondos (5, 10, 25, 50, 100…) para que los tramos se lean como precios reales
+const PRICE_STEPS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
+
+interface PriceBucket {
+  key: string;
+  min: number;
+  max: number;
+  label: string;
+}
+
+const money = (value: number) => `L ${Math.round(value).toLocaleString("en-US")}`;
+
 /**
- * Paso de los deslizadores: el mayor que divida el rango exacto, para que los dos
- * extremos reales del catálogo se puedan alcanzar sin que el pulgar se corra.
+ * Divide el rango real del catálogo en tramos redondos (3 a 5) para ofrecerlos
+ * como cuadros de precio en lugar de un deslizador de dos extremos.
  */
-const priceStepFor = (min: number, max: number) => {
-  const span = Math.round(max - min);
-  return [50, 25, 10, 5, 1].find((step) => span % step === 0) ?? 1;
-};
+function buildPriceBuckets(minPrice: number, maxPrice: number): PriceBucket[] {
+  const min = Math.floor(minPrice);
+  const max = Math.ceil(maxPrice);
+  if (max <= min) return [];
+
+  // paso que deja la cantidad de tramos más cercana a 4
+  const step = PRICE_STEPS.reduce((best, candidate) => {
+    const distance = (value: number) => Math.abs(Math.ceil((max - min) / value) - 4);
+    return distance(candidate) < distance(best) ? candidate : best;
+  }, PRICE_STEPS[0]);
+
+  const buckets: PriceBucket[] = [];
+  // el primer tramo arranca en un múltiplo redondo del paso
+  let from = Math.floor(min / step) * step;
+
+  while (from < max && buckets.length < 5) {
+    // el último tramo termina en el precio máximo real del catálogo
+    const to = buckets.length === 4 ? max : Math.min(from + step, max);
+
+    buckets.push({
+      key: `${from}-${to}`,
+      min: from,
+      max: to,
+      label: `${money(from)} – ${money(to)}`,
+    });
+
+    from = to;
+  }
+
+  return buckets;
+}
 
 /* ===================================
    SECCIÓN COLAPSABLE DE FILTROS
 =================================== */
 
 function FilterSection({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+  // los filtros arrancan minimizados y se abren al tocar el título
+  const [open, setOpen] = useState(false);
 
   return (
     <div className="filter-section">
@@ -81,7 +121,8 @@ function Catalog() {
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [sizeId, setSizeId] = useState<number | null>(null);
   const [colorId, setColorId] = useState<number | null>(null);
-  const [priceRange, setPriceRange] = useState<[number, number] | null>(null);
+  // tramo de precio elegido (null = todos los precios)
+  const [priceBucketKey, setPriceBucketKey] = useState<string | null>(null);
 
   const [sortOrder, setSortOrder] = useState<SortOrder>("popular");
 
@@ -98,6 +139,14 @@ function Catalog() {
   // el header de la tienda muestra el enlace al carrito mientras se está aquí
   useShopHeaderItems();
 
+  // tramos armados con el precio real del catálogo (mientras no llegan, no hay)
+  const priceBuckets = useMemo(
+    () => (filters ? buildPriceBuckets(filters.minPrice, filters.maxPrice) : []),
+    [filters]
+  );
+  const selectedPriceBucket =
+    priceBuckets.find((bucket) => bucket.key === priceBucketKey) ?? null;
+
   // opciones de los filtros (tipos, tallas, colores y rango de precio)
   useEffect(() => {
     let cancelled = false;
@@ -107,8 +156,6 @@ function Catalog() {
         if (cancelled) return;
         setFilters(data);
         setFiltersError(null);
-        // el rango arranca en los extremos reales del catálogo
-        setPriceRange([Math.floor(data.minPrice), Math.ceil(data.maxPrice)]);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -124,16 +171,14 @@ function Catalog() {
 
   // prendas de la página actual; se pide de nuevo al cambiar cualquier filtro
   useEffect(() => {
-    if (!priceRange) return;
-
     let cancelled = false;
 
     getCatalog({
       clotheTypeId: categoryId ?? undefined,
       sizeId: sizeId ?? undefined,
       colorId: colorId ?? undefined,
-      minPrice: priceRange[0],
-      maxPrice: priceRange[1],
+      minPrice: selectedPriceBucket?.min,
+      maxPrice: selectedPriceBucket?.max,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -154,13 +199,15 @@ function Catalog() {
     return () => {
       cancelled = true;
     };
-  }, [categoryId, sizeId, colorId, priceRange, page, reloadToken]);
+  }, [categoryId, sizeId, colorId, selectedPriceBucket, page, reloadToken]);
 
   // vuelve a la primera página y vacía la lista acumulada
   const resetList = () => {
     setPage(1);
     setLoadedPage(0);
     setItems([]);
+    // si la página ya era la 1, fuerza la petición para no dejar la lista vacía
+    setReloadToken((token) => token + 1);
   };
 
   const selectCategory = (id: number | null) => {
@@ -178,8 +225,9 @@ function Catalog() {
     resetList();
   };
 
-  const updatePrice = (next: [number, number]) => {
-    setPriceRange(next);
+  // elegir un tramo; volver a tocar el tramo activo quita el filtro
+  const selectPriceBucket = (key: string | null) => {
+    setPriceBucketKey((current) => (current === key ? null : key));
     resetList();
   };
 
@@ -191,9 +239,7 @@ function Catalog() {
     setCategoryId(null);
     setSizeId(null);
     setColorId(null);
-    if (filters) {
-      setPriceRange([Math.floor(filters.minPrice), Math.ceil(filters.maxPrice)]);
-    }
+    setPriceBucketKey(null);
     resetList();
   };
 
@@ -207,18 +253,6 @@ function Catalog() {
     setCartMessage({ kind: outcome.kind, text: outcome.text });
   };
 
-  // precios reales del catálogo; mientras no llegan, los deslizadores están quietos
-  const minPrice = priceRange?.[0] ?? 0;
-  const maxPrice = priceRange?.[1] ?? 1;
-  const priceStep = priceStepFor(minPrice, maxPrice);
-
-  // posición de la barra de precio: siempre sobre el rango completo del catálogo,
-  // para que el relleno no se desplace al mover los deslizadores
-  const catalogMin = filters ? Math.floor(filters.minPrice) : minPrice;
-  const catalogMax = filters ? Math.ceil(filters.maxPrice) : maxPrice;
-  const catalogSpan = Math.max(catalogMax - catalogMin, 1);
-  const leftPercent = ((minPrice - catalogMin) / catalogSpan) * 100;
-  const rightPercent = 100 - ((maxPrice - catalogMin) / catalogSpan) * 100;
 
   // productos de la página ya ordenados (el backend no recibe el orden)
   const visibleProducts = useMemo(() => {
@@ -359,51 +393,33 @@ function Catalog() {
               </div>
             </FilterSection>
 
-            {/* precio: dos sliders superpuestos (mínimo y máximo) */}
+            {/* precio: tramos fijos del catálogo en cuadros seleccionables */}
             <FilterSection title="Precio">
-              <div className="range">
-                <div className="range__track" />
-                <div
-                  className="range__fill"
-                  style={{ left: `${leftPercent}%`, right: `${rightPercent}%` }}
-                />
-                <input
-                  type="range"
-                  min={filters ? Math.floor(filters.minPrice) : 0}
-                  max={filters ? Math.ceil(filters.maxPrice) : 0}
-                  step={priceStep}
-                  value={minPrice}
-                  disabled={!filters}
-                  aria-label="Precio mínimo"
-                  style={{ zIndex: minPrice > maxPrice / 2 ? 5 : 3 }}
-                  onChange={(event) =>
-                    updatePrice([
-                      Math.min(Number(event.target.value), maxPrice - priceStep),
-                      maxPrice,
-                    ])
-                  }
-                />
-                <input
-                  type="range"
-                  min={filters ? Math.floor(filters.minPrice) : 0}
-                  max={filters ? Math.ceil(filters.maxPrice) : 0}
-                  step={priceStep}
-                  value={maxPrice}
-                  disabled={!filters}
-                  aria-label="Precio máximo"
-                  style={{ zIndex: 4 }}
-                  onChange={(event) =>
-                    updatePrice([
-                      minPrice,
-                      Math.max(Number(event.target.value), minPrice + priceStep),
-                    ])
-                  }
-                />
-              </div>
+              <div className="price-ranges" role="group" aria-label="Rango de precio">
+                <button
+                  type="button"
+                  className={`price-range ${selectedPriceBucket === null ? "is-selected" : ""}`}
+                  aria-pressed={selectedPriceBucket === null}
+                  onClick={() => selectPriceBucket(null)}
+                >
+                  <span className="price-range__label">Todos los precios</span>
+                  <span className="price-range__dot" aria-hidden="true" />
+                </button>
 
-              <div className="range__values">
-                <span>L {minPrice.toLocaleString("en-US")}</span>
-                <span>L {maxPrice.toLocaleString("en-US")}</span>
+                {priceBuckets.map((bucket) => (
+                  <button
+                    key={bucket.key}
+                    type="button"
+                    className={`price-range ${
+                      selectedPriceBucket?.key === bucket.key ? "is-selected" : ""
+                    }`}
+                    aria-pressed={selectedPriceBucket?.key === bucket.key}
+                    onClick={() => selectPriceBucket(bucket.key)}
+                  >
+                    <span className="price-range__label">{bucket.label}</span>
+                    <span className="price-range__dot" aria-hidden="true" />
+                  </button>
+                ))}
               </div>
             </FilterSection>
 

@@ -82,7 +82,8 @@
   .cart-page,
   .detail-page,
   .my-orders-page,
-  .checkout-page
+  .checkout-page,
+  .legal-page
 ) {
   --bg: #0e0c0a;
   --surface: #171310;
@@ -103,6 +104,7 @@
   .detail-badge,
   .detail-btn--primary,
   .checkout-btn,
+  .review-btn--primary,
   .extra__body button,
   .checkout-steps__item.is-current .checkout-steps__circle
 ) {
@@ -168,10 +170,6 @@
 
 [data-mantine-color-scheme='dark'] .sizes button:hover {
   background: var(--surface-2);
-}
-
-[data-mantine-color-scheme='dark'] .range__track {
-  background: #332a22;
 }
 
 [data-mantine-color-scheme='dark'] :is(.clear-filters, .catalog-empty button) {
@@ -371,6 +369,36 @@
 [data-mantine-color-scheme='dark'] :is(.checkout-section, .order-summary) {
   background: var(--surface);
   border-color: var(--line);
+}
+
+[data-mantine-color-scheme='dark'] .order-summary__thumb {
+  background: #221c17;
+}
+
+/* los beneficios venían en gris claro con texto crema: ilegibles */
+[data-mantine-color-scheme='dark'] .order-summary__benefits {
+  background: var(--surface-2);
+}
+
+[data-mantine-color-scheme='dark'] .order-summary__benefit svg {
+  color: var(--ink);
+}
+
+/* el hover del botón fantasma también venía en gris claro */
+[data-mantine-color-scheme='dark'] .review-btn--ghost:hover {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+/* ==========================================================================
+   LEGAL
+   ========================================================================== */
+[data-mantine-color-scheme='dark'] .legal-page {
+  --text: #c9beb2;
+}
+
+[data-mantine-color-scheme='dark'] .legal-note {
+  background: var(--surface-2);
 }
 
 /* ==========================================================================

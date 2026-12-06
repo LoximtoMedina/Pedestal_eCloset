@@ -1,5 +1,6 @@
 import { Carousel } from '@mantine/carousel';
 import { Button, Paper, Text, Title } from '@mantine/core';
+import { Link } from 'react-router';
 import { useViewportType } from '../../hooks/useViewportType';
 import './carousel.css';
 
@@ -9,7 +10,8 @@ interface CarouselCardItem {
   title: string;
   category: string;
   ctaLabel: string;
-  href: string;
+  // ruta interna a la que lleva el botón de la tarjeta
+  to: string;
 }
 
 const eclosetSlides: CarouselCardItem[] = [
@@ -20,7 +22,7 @@ const eclosetSlides: CarouselCardItem[] = [
     title: 'Prendas esenciales para renovar tu clóset',
     category: 'Ofertas',
     ctaLabel: 'Ver ofertas',
-    href: '#offers',
+    to: '/shop/catalog',
   },
   {
     id: 'colecciones-destacadas',
@@ -29,7 +31,7 @@ const eclosetSlides: CarouselCardItem[] = [
     title: 'Combinaciones versátiles para el día a día',
     category: 'Colecciones',
     ctaLabel: 'Explorar colección',
-    href: '#collections',
+    to: '/shop/catalog',
   },
   {
     id: 'novedades-semana',
@@ -38,7 +40,7 @@ const eclosetSlides: CarouselCardItem[] = [
     title: 'Lo más reciente que llegó a Ecloset',
     category: 'Novedades',
     ctaLabel: 'Ver novedades',
-    href: '#new',
+    to: '/shop/catalog',
   },
   {
     id: 'estilo-personal',
@@ -47,7 +49,7 @@ const eclosetSlides: CarouselCardItem[] = [
     title: 'Arma looks prácticos sin complicarte',
     category: 'Ecloset',
     ctaLabel: 'Conocer más',
-    href: '#about',
+    to: '/#about',
   },
 ];
 
@@ -76,8 +78,8 @@ function SlideCard({ item }: SlideCardProps) {
       </div>
 
       <Button
-        component="a"
-        href={item.href}
+        component={Link}
+        to={item.to}
         variant="white"
         color="dark"
         className="pedestalCarouselBtn"

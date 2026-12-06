@@ -10,15 +10,35 @@ import './styles/darkMode.css';
 /* ==========================================================================
    2. PROVEEDORES DE APLICACIÓN Y NAVEGACIÓN
    ========================================================================== */
+import { useEffect } from 'react';
 import { MantineProvider } from '@mantine/core';
-import { BrowserRouter } from 'react-router';
+import { BrowserRouter, useLocation } from 'react-router';
 import { AuthProvider } from './context/authContext';
 import { CartProvider } from './context/CartContext';
 import AppRoutes from './routes/appRoutes';
 
 
 /* ==========================================================================
-   3. COMPONENTE RAÍZ DE LA APLICACIÓN
+   3. DESPLAZAMIENTO AL INICIO AL CAMBIAR DE PÁGINA
+   --------------------------------------------------------------------------
+   react-router conserva la posición del scroll: al tocar un enlace desde el
+   pie de una página larga se llegaba al pie de la siguiente. Cada navegación
+   vuelve arriba, salvo cuando la URL pide una sección concreta (#ofertas,
+   #contacto...): en ese caso manda el ancla y la página hace su scroll.
+   ========================================================================== */
+function ScrollToTop() {
+  const { key, hash } = useLocation();
+
+  useEffect(() => {
+    if (hash) return;
+    window.scrollTo(0, 0);
+  }, [key, hash]);
+
+  return null;
+}
+
+/* ==========================================================================
+   4. COMPONENTE RAÍZ DE LA APLICACIÓN
    --------------------------------------------------------------------------
    Envuelve la app con:
    - AuthProvider: maneja el estado de sesión y usuario de forma global.
@@ -33,6 +53,7 @@ function App() {
       <CartProvider>
         <MantineProvider defaultColorScheme="auto">
           <BrowserRouter>
+            <ScrollToTop />
             <AppRoutes />
           </BrowserRouter>
         </MantineProvider>

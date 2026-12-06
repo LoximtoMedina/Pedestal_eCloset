@@ -282,81 +282,67 @@
     box-shadow: 0 0 0 3px rgba(112, 83, 68, 0.22);
 }
 
-/* precio (rango doble) */
+/* precio (tramos en cuadros) */
 
-.range {
-    position: relative;
-    height: 22px;
+.price-ranges {
+    display: grid;
+    gap: 0.4rem;
 }
 
-.range__track,
-.range__fill {
-    position: absolute;
-    top: 50%;
-    height: 3px;
-    border-radius: 2px;
-    transform: translateY(-50%);
-}
-
-.range__track {
-    left: 0;
-    right: 0;
-    background: #e4dfd8;
-}
-
-.range__fill {
-    background: var(--brown);
-}
-
-.range input[type="range"] {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    margin: 0;
-    background: none;
-    pointer-events: none;
-    appearance: none;
-    -webkit-appearance: none;
-}
-
-.range input[type="range"]::-webkit-slider-runnable-track {
-    background: transparent;
-}
-
-.range input[type="range"]::-moz-range-track {
-    background: transparent;
-}
-
-.range input[type="range"]::-webkit-slider-thumb {
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--surface);
-    border-radius: 50%;
-    background: var(--brown);
-    box-shadow: 0 0 0 1px var(--brown);
-    pointer-events: auto;
-    cursor: pointer;
-    appearance: none;
-    -webkit-appearance: none;
-}
-
-.range input[type="range"]::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--surface);
-    border-radius: 50%;
-    background: var(--brown);
-    box-shadow: 0 0 0 1px var(--brown);
-    pointer-events: auto;
-    cursor: pointer;
-}
-
-.range__values {
+.price-range {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    margin-top: 0.5rem;
-    font-size: 0.85rem;
-    color: var(--muted);
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8rem;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.price-range:hover {
+    border-color: var(--brown);
+    scale: none;
+}
+
+.price-range.is-selected {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--surface);
+}
+
+.price-range__label {
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.price-range__dot {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    border: 1.5px solid #cbc4bb;
+    border-radius: 50%;
+}
+
+.price-range.is-selected .price-range__dot {
+    border-color: var(--surface);
+}
+
+.price-range.is-selected .price-range__dot::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--surface);
 }
 
 /* limpiar */

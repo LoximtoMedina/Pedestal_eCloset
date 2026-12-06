@@ -1,11 +1,14 @@
 import { ActionIcon, Group, Stack, Text } from '@mantine/core';
-import { IconBrandFacebook, IconBrandGithub, IconBrandInstagram } from '@tabler/icons-react';
+import { IconBrandGithub } from '@tabler/icons-react';
+import { Link } from 'react-router';
 import { useViewportType } from '../../hooks/useViewportType';
 import './footer.css';
 
 interface FooterLinkItem {
   label: string;
-  href: string;
+  // ruta interna (react-router) o URL completa cuando es un enlace externo
+  to: string;
+  external?: boolean;
 }
 
 interface FooterGroupItem {
@@ -17,20 +20,23 @@ const footerGroups: FooterGroupItem[] = [
   {
     title: 'Explorar',
     links: [
-      { label: 'Ofertas', href: '#offers' },
-      { label: 'Sobre Nosotros', href: '#about' },
-      { label: 'Novedades', href: '#new' },
-      { label: 'Colecciones', href: '#collections' },
+      { label: 'Ofertas', to: '/#offers' },
+      { label: 'Sobre Nosotros', to: '/#about' },
+      { label: 'Novedades', to: '/shop/catalog' },
+      { label: 'Colecciones', to: '/shop/catalog' },
     ],
   },
   {
     title: 'Contáctanos',
     links: [
-      { label: 'Legal', href: '#legal' },
-      { label: 'Contacto', href: '#contact' },
+      { label: 'Legal', to: '/legal' },
+      { label: 'Contacto', to: '/#contact' },
     ],
   },
 ];
+
+// repositorio público del proyecto: el único destino social que existe hoy
+const GITHUB_URL = 'https://github.com/LoximtoMedina/Pedestal_eCloset';
 
 function Footer() {
   const viewport = useViewportType();
@@ -51,38 +57,16 @@ function Footer() {
           <Group gap="xs" className="pedestalFooterSocial" justify={isMobile ? 'center' : 'flex-start'}>
             <ActionIcon
               component="a"
-              href="#instagram"
-              aria-label="Instagram"
-              variant="subtle"
-              color="gray"
-              size="lg"
-              className="pedestalFooterSocialBtn"
-            >
-              <IconBrandInstagram size={20} stroke={1.6} />
-            </ActionIcon>
-
-            <ActionIcon
-              component="a"
-              href="#github"
-              aria-label="GitHub"
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label="Repositorio de Pedestal en GitHub"
               variant="subtle"
               color="gray"
               size="lg"
               className="pedestalFooterSocialBtn"
             >
               <IconBrandGithub size={20} stroke={1.6} />
-            </ActionIcon>
-
-            <ActionIcon
-              component="a"
-              href="#facebook"
-              aria-label="Facebook"
-              variant="subtle"
-              color="gray"
-              size="lg"
-              className="pedestalFooterSocialBtn"
-            >
-              <IconBrandFacebook size={20} stroke={1.6} />
             </ActionIcon>
           </Group>
         </div>
@@ -96,11 +80,23 @@ function Footer() {
               </Text>
 
               <Stack gap={6} className="pedestalFooterLinkList">
-                {group.links.map((item) => (
-                  <a key={item.label} href={item.href} className="pedestalFooterLink">
-                    {item.label}
-                  </a>
-                ))}
+                {group.links.map((item) =>
+                  item.external ? (
+                    <a
+                      key={item.label}
+                      href={item.to}
+                      className="pedestalFooterLink"
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      {item.label}
+                    </a>
+                  ) : (
+                    <Link key={item.label} to={item.to} className="pedestalFooterLink">
+                      {item.label}
+                    </Link>
+                  )
+                )}
               </Stack>
             </div>
           ))}
