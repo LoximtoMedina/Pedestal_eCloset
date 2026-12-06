@@ -124,9 +124,9 @@ function Profile() {
 
         setForm((current) => ({
           ...current,
-          firstName: profile.firstName,
+          firstName: profile.firstName ?? '',
           middleName: profile.middleName ?? '',
-          firstSurname: profile.firstSurname,
+          firstSurname: profile.firstSurname ?? '',
           secondSurname: profile.secondSurname ?? '',
           email: profile.email ?? '',
           phone: profile.phone ?? '',
@@ -441,7 +441,7 @@ function Profile() {
                   Permisos
                 </Text>
                 <Text size="sm" fw={600}>
-                  {user?.permissions.length ?? 0}
+                  {user?.permissions?.length ?? 0}
                 </Text>
               </Group>
             </Stack>

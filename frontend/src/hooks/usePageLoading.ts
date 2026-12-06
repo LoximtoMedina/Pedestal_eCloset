@@ -6,11 +6,10 @@ import { useEffect, useState } from 'react';
 /* ==========================================================================
    2. HOOK: estado de carga inicial
    --------------------------------------------------------------------------
-   Por ahora los datos son locales, así que se simula la espera de la API.
-   Cuando existan los endpoints, se reemplaza el temporizador por la
-   petición real manteniendo la misma bandera.
+   No hay espera artificial: cada página pide sus datos a la API y este
+   esqueleto solo cubre el primer render (delay 0 = siguiente tick).
    ========================================================================== */
-export function usePageLoading(delay = 600): boolean {
+export function usePageLoading(delay = 0): boolean {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
