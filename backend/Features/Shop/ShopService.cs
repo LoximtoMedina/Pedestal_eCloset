@@ -295,7 +295,10 @@ public sealed class ShopService
         cart.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        return ServiceResult<CartDto>.Ok(await MapCartAsync(cart, ct));
+        // Se relee el carrito sin tracking: la línea recién insertada no tiene
+        // cargada su variante y MapCartAsync la necesita para armar el DTO.
+        var saved = await LoadCartAsync(customer.Id, ct, asNoTracking: true);
+        return ServiceResult<CartDto>.Ok(await MapCartAsync(saved, ct));
     }
 
     /// <summary>Cambia la cantidad de una línea del carrito propio.</summary>
@@ -660,7 +663,11 @@ public sealed class ShopService
             new CheckoutContext(cart, store, direction, card, paymentMethod, customer));
     }
 
-    /// <summary>Usuario web (tabla User) de la cuenta del token.</summary>
+    /// <summary>
+    /// Usuario web (tabla User) de la cuenta del token. Las cuentas de cliente lo
+    /// tienen desde el registro; a las de administración se les crea la primera vez
+    /// para que también puedan comprar en línea.
+    /// </summary>
     private async Task<UserEntity?> GetCustomerAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var accountId = user.GetAccountId();
@@ -674,14 +681,62 @@ public sealed class ShopService
         if (account is null)
             return null;
 
-        return await _db.Users
+        var customer = await _db.Users
+            .FirstOrDefaultAsync(u => u.PersonId == account.PersonId, ct);
+
+        if (customer is not null)
+        {
+            if (customer.Active)
+                return customer;
+
+            customer.Active = true;
+            customer.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            return customer;
+        }
+
+        // Solo los roles de comprador y administración entran a la tienda.
+        var canBuy = await _db.AccountRoles
             .AsNoTracking()
-            .FirstOrDefaultAsync(u => u.PersonId == account.PersonId && u.Active, ct);
+            .AnyAsync(ar => ar.AccountId == account.Id &&
+                (ar.Role.Name == "Customer" || ar.Role.Name == "Admin"), ct);
+
+        if (!canBuy)
+            return null;
+
+        var now = DateTime.UtcNow;
+        customer = new UserEntity
+        {
+            PersonId = account.PersonId,
+            RegistrationDate = now,
+            UpdatedAt = now,
+            Active = true
+        };
+
+        _db.Users.Add(customer);
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return customer;
+        }
+        catch (DbUpdateException)
+        {
+            // Otra petición simultánea creó el perfil (UQ_User_Person).
+            _db.Entry(customer).State = EntityState.Detached;
+
+            return await _db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.PersonId == account.PersonId, ct);
+        }
     }
 
     /// <summary>Carrito ACTIVE del usuario con líneas, variante, prenda, talla y color.</summary>
-    private async Task<Cart?> LoadCartAsync(int userId, CancellationToken ct) =>
-        await _db.Carts
+    private async Task<Cart?> LoadCartAsync(int userId, CancellationToken ct, bool asNoTracking = false)
+    {
+        var query = asNoTracking ? _db.Carts.AsNoTracking() : _db.Carts.AsQueryable();
+
+        return await query
             .Include(c => c.CartDetails)
                 .ThenInclude(d => d.ClotheVariant)
                     .ThenInclude(v => v.Clothe)
@@ -692,6 +747,7 @@ public sealed class ShopService
                 .ThenInclude(d => d.ClotheVariant)
                     .ThenInclude(v => v.Color)
             .FirstOrDefaultAsync(c => c.UserId == userId && c.Status == "ACTIVE", ct);
+    }
 
     /// <summary>Tienda virtual activa que hace de almacén para las ventas en línea.</summary>
     private async Task<Store?> GetVirtualStoreAsync(CancellationToken ct) =>

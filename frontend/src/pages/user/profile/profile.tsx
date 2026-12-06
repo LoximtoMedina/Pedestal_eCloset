@@ -1,7 +1,7 @@
 /* ==========================================================================
    1. DEPENDENCIAS DE LA PÁGINA DE PERFIL
    ========================================================================== */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import {
   Avatar,
@@ -106,6 +106,21 @@ function Profile() {
     isError: boolean;
   } | null>(null);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
+
+  // Captura el valor antes de actualizar el estado: React ejecuta el updater
+  // después de que el evento terminó y para entonces currentTarget ya es null.
+  const changeProfileField =
+    (key: keyof ProfileForm) =>
+    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const value = event.currentTarget.value;
+      setForm((current) => ({ ...current, [key]: value }));
+    };
+
+  const changePasswordField =
+    (key: keyof PasswordForm) => (event: ChangeEvent<HTMLInputElement>) => {
+      const value = event.currentTarget.value;
+      setPasswordForm((current) => ({ ...current, [key]: value }));
+    };
 
   // Nombre completo que se muestra en el encabezado.
   const fullName = [form.firstName, form.firstSurname].filter(Boolean).join(' ') || 'Usuario Pedestal';
@@ -279,58 +294,44 @@ function Profile() {
               <TextInput
                 label="Nombre"
                 value={form.firstName}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, firstName: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('firstName')}
               />
               <TextInput
                 label="Segundo nombre"
                 value={form.middleName}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, middleName: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('middleName')}
               />
             </Group>
             <Group grow>
               <TextInput
                 label="Apellido"
                 value={form.firstSurname}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, firstSurname: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('firstSurname')}
               />
               <TextInput
                 label="Segundo apellido"
                 value={form.secondSurname}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, secondSurname: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('secondSurname')}
               />
             </Group>
             <TextInput
               label="Correo"
               type="email"
               value={form.email}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, email: event.currentTarget.value }))
-              }
+              onChange={changeProfileField('email')}
             />
             <Group grow>
               <TextInput
                 label="Teléfono"
                 placeholder="555 123 4567"
                 value={form.phone}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, phone: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('phone')}
               />
               <TextInput
                 label="Ciudad"
                 placeholder="Ej. Ciudad de México"
                 value={form.city}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, city: event.currentTarget.value }))
-                }
+                onChange={changeProfileField('city')}
               />
             </Group>
             <Textarea
@@ -339,9 +340,7 @@ function Profile() {
               autosize
               minRows={2}
               value={form.addressLine}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, addressLine: event.currentTarget.value }))
-              }
+              onChange={changeProfileField('addressLine')}
             />
             <Group justify="space-between" align="center">
               {profileError ? (
@@ -380,23 +379,17 @@ function Profile() {
               <PasswordInput
                 label="Contraseña actual"
                 value={passwordForm.current}
-                onChange={(event) =>
-                  setPasswordForm((current) => ({ ...current, current: event.currentTarget.value }))
-                }
+                onChange={changePasswordField('current')}
               />
               <PasswordInput
                 label="Nueva contraseña"
                 value={passwordForm.next}
-                onChange={(event) =>
-                  setPasswordForm((current) => ({ ...current, next: event.currentTarget.value }))
-                }
+                onChange={changePasswordField('next')}
               />
               <PasswordInput
                 label="Confirmar nueva contraseña"
                 value={passwordForm.confirm}
-                onChange={(event) =>
-                  setPasswordForm((current) => ({ ...current, confirm: event.currentTarget.value }))
-                }
+                onChange={changePasswordField('confirm')}
               />
               {passwordFeedback && (
                 <Text size="xs" c={passwordFeedback.isError ? 'red' : 'teal'}>

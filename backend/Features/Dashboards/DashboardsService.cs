@@ -543,16 +543,18 @@ public sealed class DashboardsService
             query = query.Where(row => row.PeriodMonth <= range.To.Value);
         }
 
+        // La vista trae una fila por tienda y mes; el dashboard compara tiendas,
+        // así que aquí se suman los meses del rango en una sola fila por tienda.
         var items = await query
-            .OrderBy(row => row.PeriodMonth)
-            .ThenBy(row => row.StoreName)
-            .Select(row => new ChartPointDto
+            .GroupBy(row => new { row.StoreId, row.StoreName })
+            .Select(group => new ChartPointDto
             {
-                Label = row.StoreName,
-                Income = row.Income,
-                Expenses = row.Expenses,
-                Profit = row.Profit ?? 0m
+                Label = group.Key.StoreName,
+                Income = group.Sum(row => row.Income),
+                Expenses = group.Sum(row => row.Expenses),
+                Profit = group.Sum(row => row.Profit ?? 0m)
             })
+            .OrderBy(point => point.Label)
             .ToListAsync(ct);
 
         return ServiceResult<List<ChartPointDto>>.Ok(items);
