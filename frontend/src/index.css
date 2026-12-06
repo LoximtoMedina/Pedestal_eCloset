@@ -45,6 +45,9 @@
   --heading: 'Rowdies', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
+  /* Alto del header fijo del layout público: las páginas deben reservarlo */
+  --header-height: 10vh;
+
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
   color-scheme: light;
@@ -75,5 +78,11 @@ button:hover{
 @media (max-width: 1024px) {
   :root {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --header-height: 64px;
   }
 }

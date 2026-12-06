@@ -1,6 +1,6 @@
 /* Contenedor principal de la página dentro del layout público */
 .modelPosesPage {
-  padding: 2rem 1.5rem;
+  padding: calc(var(--header-height) + 2rem) 1.5rem 2rem;
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
@@ -90,7 +90,7 @@
 
 @media (max-width: 640px) {
   .modelPosesPage {
-    padding: 1rem;
+    padding: calc(var(--header-height) + 1rem) 1rem 1.5rem;
   }
 
   .modelPosesFilters > * {
