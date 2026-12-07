@@ -230,6 +230,19 @@ public sealed class AttendanceResultDto
     public string Message { get; set; } = string.Empty;
 }
 
+/// <summary>Asistencia de un empleado en un día concreto (GET api/hr/attendance).</summary>
+public sealed class AttendanceDayDto
+{
+    public int EmployeeId { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public string? PositionName { get; set; }
+    public int StoreId { get; set; }
+    public string StoreName { get; set; } = string.Empty;
+    public DateOnly WorkDate { get; set; }
+    public DateTime? CheckIn { get; set; }
+    public DateTime? CheckOut { get; set; }
+}
+
 /// <summary>Resumen de planilla de una tienda en un período (usp_PayrollSummary).</summary>
 public sealed class PayrollSummaryDto
 {

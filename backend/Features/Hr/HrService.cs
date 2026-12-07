@@ -97,6 +97,89 @@ public sealed class HrService
         };
     }
 
+    /// <summary>
+    /// Asistencia de un día: todo el personal con asignación vigente en la tienda
+    /// consultada, con su hora de llegada y de salida cuando ya marcó.
+    /// </summary>
+    public async Task<ServiceResult<List<AttendanceDayDto>>> GetAttendanceAsync(
+        int? storeId, DateOnly? date, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var workDate = date ?? DateOnly.FromDateTime(DateTime.UtcNow);
+
+        // Sin tienda explícita se usa la del token; los roles globales ven todas.
+        var storeFilter = storeId ?? scope.StoreId;
+
+        if (storeFilter.HasValue)
+        {
+            var storeAreaId = await _db.Stores.AsNoTracking()
+                .Where(store => store.Id == storeFilter.Value && store.Active)
+                .Select(store => (int?)store.WorkAreaId)
+                .FirstOrDefaultAsync(ct);
+
+            if (!storeAreaId.HasValue || !scope.AllowsStore(storeFilter.Value, storeAreaId.Value))
+            {
+                return ServiceResult<List<AttendanceDayDto>>.Fail(
+                    403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+            }
+        }
+        else if (!scope.IsGlobal)
+        {
+            return ServiceResult<List<AttendanceDayDto>>.Fail(
+                403, "Fuera de alcance", "Tu sesión no tiene una tienda asignada.");
+        }
+
+        // Personal con asignación vigente en la tienda (o en todas las tiendas).
+        var employees = await _db.PositionHistorials.AsNoTracking()
+            .Where(history =>
+                history.Active &&
+                history.LastDate == null &&
+                history.StoreId != null &&
+                (!storeFilter.HasValue || history.StoreId == storeFilter.Value))
+            .Select(history => new
+            {
+                history.EmployeeId,
+                StoreId = history.StoreId!.Value,
+                StoreName = history.Store!.Name,
+                FirstName = history.Employee.Person.FirstName,
+                FirstSurname = history.Employee.Person.FirstSurname,
+                PositionName = history.Position.Name
+            })
+            .ToListAsync(ct);
+
+        // Marcajes del día, indexados por empleado (la tabla tiene un registro por día).
+        var marks = await _db.Attendances.AsNoTracking()
+            .Where(attendance => attendance.Active && attendance.WorkDate == workDate)
+            .Select(attendance => new { attendance.EmployeeId, attendance.CheckIn, attendance.CheckOut })
+            .ToListAsync(ct);
+
+        var markByEmployee = marks
+            .GroupBy(mark => mark.EmployeeId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var items = employees
+            .OrderBy(row => row.FirstName)
+            .ThenBy(row => row.FirstSurname)
+            .Select(row =>
+            {
+                var mark = markByEmployee.GetValueOrDefault(row.EmployeeId);
+                return new AttendanceDayDto
+                {
+                    EmployeeId = row.EmployeeId,
+                    FullName = $"{row.FirstName} {row.FirstSurname}",
+                    PositionName = row.PositionName,
+                    StoreId = row.StoreId,
+                    StoreName = row.StoreName,
+                    WorkDate = workDate,
+                    CheckIn = mark?.CheckIn,
+                    CheckOut = mark?.CheckOut
+                };
+            })
+            .ToList();
+
+        return ServiceResult<List<AttendanceDayDto>>.Ok(items);
+    }
+
     /// <summary>Resumen de planilla de una tienda en un período (usp_PayrollSummary).</summary>
     public async Task<ServiceResult<PayrollSummaryDto>> GetPayrollSummaryAsync(
         int? storeId, DateOnly? from, DateOnly? to, ClaimsPrincipal user, CancellationToken ct = default)

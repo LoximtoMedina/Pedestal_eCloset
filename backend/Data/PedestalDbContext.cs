@@ -166,6 +166,8 @@ public partial class PedestalDbContext : DbContext
 
     public virtual DbSet<VwVariantSale> VwVariantSales { get; set; }
 
+    public virtual DbSet<Attendance> Attendances { get; set; }
+
     public virtual DbSet<Nation> Nations { get; set; }
 
     public virtual DbSet<WorkArea> WorkAreas { get; set; }
@@ -1643,6 +1645,31 @@ public partial class PedestalDbContext : DbContext
             entity.Property(e => e.SizeName).HasMaxLength(10);
             entity.Property(e => e.Sku).HasMaxLength(40);
             entity.Property(e => e.StoreId).HasColumnName("Store_Id");
+        });
+
+        modelBuilder.Entity<Attendance>(entity =>
+        {
+            entity.ToTable("Attendance");
+
+            entity.HasIndex(e => new { e.EmployeeId, e.WorkDate }, "UQ_Attendance_Day").IsUnique();
+
+            entity.Property(e => e.Active).HasDefaultValue(true, "DF_Attendance_Active");
+            entity.Property(e => e.CheckIn).HasColumnType("datetime2");
+            entity.Property(e => e.CheckOut).HasColumnType("datetime2");
+            entity.Property(e => e.EmployeeId).HasColumnName("Employee_Id");
+            entity.Property(e => e.RegistrationDate).HasDefaultValueSql("(sysutcdatetime())", "DF_Attendance_RegistrationDate");
+            entity.Property(e => e.StoreId).HasColumnName("Store_Id");
+            entity.Property(e => e.WorkDate).HasColumnType("date");
+
+            entity.HasOne(d => d.Employee).WithMany()
+                .HasForeignKey(d => d.EmployeeId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Attendance_Employee");
+
+            entity.HasOne(d => d.Store).WithMany()
+                .HasForeignKey(d => d.StoreId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_Attendance_Store");
         });
 
         modelBuilder.Entity<Nation>(entity =>

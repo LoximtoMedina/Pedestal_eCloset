@@ -1,5 +1,5 @@
-// Servicio de recursos humanos: cargos, empleados y planilla. Los tipos
-// reflejan los DTO del backend (backend/Features/Hr/HrDtos.cs).
+// Servicio de recursos humanos: cargos, empleados, asistencia y planilla. Los
+// tipos reflejan los DTO del backend (backend/Features/Hr/HrDtos.cs).
 import {
   apiGet,
   apiPost,
@@ -204,4 +204,41 @@ export function generatePayroll(payload: {
 
 export function payPayroll(id: number, paidDate: string | null) {
   return apiPut<PayrollItem>(`/api/hr/payroll/${id}/pay`, { paidDate });
+}
+
+/* --------------------------- Asistencia --------------------------------- */
+
+// Asistencia de un empleado en un día (AttendanceDayDto).
+export interface AttendanceDayItem {
+  employeeId: number;
+  fullName: string;
+  positionName: string | null;
+  storeId: number;
+  storeName: string;
+  workDate: string;
+  checkIn: string | null;
+  checkOut: string | null;
+}
+
+// Resultado del marcaje (AttendanceResultDto).
+export interface AttendanceResult {
+  employeeId: number;
+  kind: string;
+  message: string;
+}
+
+// Asistencia del día: sin tienda ni fecha el backend usa la del token y hoy.
+export function listAttendance(query: { storeId?: number; date?: string } = {}) {
+  return apiGet<AttendanceDayItem[]>(
+    `/api/hr/attendance${buildQuery({ storeId: query.storeId, date: query.date })}`
+  );
+}
+
+// Marca la llegada (IN) o la salida (OUT); sin employeeId usa el de la cuenta.
+export function registerAttendance(payload: {
+  employeeId?: number;
+  storeId?: number;
+  kind: 'IN' | 'OUT';
+}) {
+  return apiPost<AttendanceResult>('/api/hr/attendance', payload);
 }

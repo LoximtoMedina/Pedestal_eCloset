@@ -18,6 +18,21 @@ public sealed class AttendanceController : ControllerBase
         _hrService = hrService;
     }
 
+    /// <summary>
+    /// Asistencia del día: el personal de la tienda con su hora de llegada y de
+    /// salida. Sin tienda explícita usa la del token; los roles globales ven todas.
+    /// </summary>
+    [HttpGet]
+    [Authorize(Policy = PermissionCodes.HrRead)]
+    [ProducesResponseType(typeof(List<AttendanceDayDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetDay(
+        [FromQuery] int? storeId, [FromQuery] DateOnly? date, CancellationToken ct)
+    {
+        var result = await _hrService.GetAttendanceAsync(storeId, date, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Marca la llegada (IN) o la salida (OUT) del empleado.</summary>
     [HttpPost]
     [ProducesResponseType(typeof(AttendanceResultDto), StatusCodes.Status200OK)]
