@@ -16,6 +16,7 @@ import { BrowserRouter, useLocation } from 'react-router';
 import { AuthProvider } from './context/authContext';
 import { CartProvider } from './context/CartContext';
 import AppRoutes from './routes/appRoutes';
+import ManualLink from './components/manualLink/manualLink';
 
 
 /* ==========================================================================
@@ -55,6 +56,8 @@ function App() {
           <BrowserRouter>
             <ScrollToTop />
             <AppRoutes />
+            {/* acceso al manual de usuario desde cualquier pantalla */}
+            <ManualLink />
           </BrowserRouter>
         </MantineProvider>
       </CartProvider>

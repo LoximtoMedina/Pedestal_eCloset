@@ -1,0 +1,47 @@
+/* Botón flotante del manual: visible en todas las páginas, por encima del
+   contenido pero sin tapar los controles del pie (deja aire a la derecha). */
+.pedestalManualLink {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 400;
+
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 10px 16px;
+  border-radius: 999px;
+
+  background-color: var(--mantine-color-dark-7, #1f2937);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+
+  box-shadow: 0 6px 18px rgb(15 23 42 / 22%);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.pedestalManualLink:hover {
+  background-color: var(--mantine-color-dark-6, #334155);
+  transform: translateY(-1px);
+}
+
+.pedestalManualLink:focus-visible {
+  outline: 2px solid var(--mantine-color-blue-5, #3b82f6);
+  outline-offset: 2px;
+}
+
+/* En pantallas angostas solo queda el icono, para no tapar el contenido. */
+@media (max-width: 480px) {
+  .pedestalManualLink {
+    right: 12px;
+    bottom: 12px;
+    padding: 10px;
+  }
+
+  .pedestalManualLink span {
+    display: none;
+  }
+}

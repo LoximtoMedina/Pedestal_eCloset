@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Manual de usuario · Pedestal eCloset</title>
+<style>
+  :root {
+    --ink: #0f172a;
+    --muted: #4b5563;
+    --line: #e5e7eb;
+    --accent: #1f2937;
+    --soft: #f8fafc;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 0 1.25rem 4rem;
+    font-family: "Calibri", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--ink);
+    background: #fff;
+  }
+
+  header.doc {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2.5rem 0 1.5rem;
+    border-bottom: 2px solid var(--line);
+  }
+
+  header.doc h1 { margin: 0 0 .35rem; font-size: 2rem; }
+  header.doc p { margin: 0; color: var(--muted); }
+
+  main { max-width: 900px; margin: 0 auto; }
+
+  nav.toc {
+    margin: 1.75rem 0;
+    padding: 1rem 1.25rem;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  nav.toc ol { margin: .5rem 0 0; padding-left: 1.25rem; columns: 2; }
+  nav.toc a { color: var(--accent); }
+
+  section { margin: 2.25rem 0 0; }
+
+  h2 {
+    font-size: 1.3rem;
+    margin: 0 0 .6rem;
+    padding-bottom: .35rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  h3 { font-size: 1.05rem; margin: 1.25rem 0 .35rem; }
+
+  p, li { color: var(--ink); }
+  ul, ol { padding-left: 1.35rem; }
+  li { margin: .2rem 0; }
+
+  code {
+    font-family: "Consolas", monospace;
+    font-size: .9em;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0 .3em;
+  }
+
+  table { width: 100%; border-collapse: collapse; margin: .75rem 0 1rem; font-size: .95rem; }
+  th, td { text-align: left; border-bottom: 1px solid var(--line); padding: .45rem .5rem; vertical-align: top; }
+  th { background: var(--soft); }
+
+  .note {
+    margin: 1rem 0;
+    padding: .75rem 1rem;
+    border-left: 4px solid var(--accent);
+    background: var(--soft);
+    color: var(--muted);
+  }
+
+  footer.doc {
+    max-width: 900px;
+    margin: 3rem auto 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: .9rem;
+  }
+
+  @media (max-width: 640px) {
+    nav.toc ol { columns: 1; }
+  }
+</style>
+</head>
+<body>
+
+<header class="doc">
+  <h1>Manual de usuario · Pedestal eCloset</h1>
+  <p>Sistema omnicanal de tienda de ropa: tienda virtual, punto de venta, inventario, compras, recursos humanos y tableros por nivel de mando.</p>
+</header>
+
+<main>
+  <nav class="toc">
+    <strong>Contenido</strong>
+    <ol>
+      <li><a href="#acceso">Acceso y credenciales</a></li>
+      <li><a href="#roles">Roles y qué ve cada uno</a></li>
+      <li><a href="#tienda">Tienda virtual</a></li>
+      <li><a href="#carrito">Carrito y pago</a></li>
+      <li><a href="#pedidos">Mis pedidos</a></li>
+      <li><a href="#perfil">Mi perfil</a></li>
+      <li><a href="#ecloset">Mi eCloset</a></li>
+      <li><a href="#pos">Punto de venta (POS)</a></li>
+      <li><a href="#inventario">Inventario</a></li>
+      <li><a href="#compras">Compras y proveedores</a></li>
+      <li><a href="#promociones">Promociones</a></li>
+      <li><a href="#rrhh">Recursos humanos</a></li>
+      <li><a href="#tableros">Tableros de mando</a></li>
+      <li><a href="#admin">Administración</a></li>
+      <li><a href="#base-datos">Funciones y procedimientos</a></li>
+      <li><a href="#problemas">Problemas frecuentes</a></li>
+    </ol>
+  </nav>
+
+  <section id="acceso">
+    <h2>1. Acceso y credenciales</h2>
+    <p>La aplicación se abre en el navegador. El sitio público (inicio, catálogo, ofertas) no necesita sesión; el carrito, los pedidos, el perfil y los tableros internos sí.</p>
+
+    <h3>1.1 Crear una cuenta</h3>
+    <p>Desde <code>/signup</code> se registra un cliente con sus datos personales, correo y contraseña. Al registrarse, la cuenta recibe el rol <strong>Customer</strong>, se crea su perfil de comprador y su carrito.</p>
+
+    <h3>1.2 Iniciar sesión</h3>
+    <p>En <code>/login</code> se escribe el usuario (o el correo) y la contraseña. El sistema valida las credenciales y redirige según el rol: el cliente vuelve a la tienda, el personal de tienda al punto de venta y los demás niveles a su tablero.</p>
+
+    <h3>1.3 Cuentas de demostración</h3>
+    <table>
+      <thead>
+        <tr><th>Usuario</th><th>Contraseña</th><th>Rol</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>admin</code></td><td><code>Pedestal.Admin2026</code></td><td>Admin (dueño)</td></tr>
+        <tr><td><code>gerente.nacional</code></td><td><code>Pedestal.2026</code></td><td>NationalManager</td></tr>
+        <tr><td><code>gerente.centro</code>, <code>gerente.norte</code>, <code>gerente.sur</code></td><td><code>Pedestal.2026</code></td><td>AreaManager</td></tr>
+        <tr><td><code>sup.centro</code>, <code>inv.centro</code>, <code>caja.centro</code>, <code>asesor.centro</code>, <code>limpieza.centro</code> (y sus pares de norte y sur)</td><td><code>Pedestal.2026</code></td><td>Personal de tienda</td></tr>
+        <tr><td><code>cliente1</code> … <code>cliente5</code></td><td><code>Pedestal.2026</code></td><td>Customer</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Son 25 cuentas en total: 1 administrador, 1 jefe nacional, 3 jefes de área, 15 empleados de tienda (5 por área) y 5 clientes. Las contraseñas son solo para la base de demostración.</p>
+  </section>
+
+  <section id="roles">
+    <h2>2. Roles y qué ve cada uno</h2>
+    <p>El rol del cargo define los permisos y el alcance de los datos. Cada nivel ve lo suyo y lo de los niveles que dependen de él.</p>
+    <table>
+      <thead>
+        <tr><th>Rol</th><th>Alcance</th><th>Uso principal</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Admin</td><td>Toda la empresa</td><td>Todo: administración, tableros, seguridad y configuración.</td></tr>
+        <tr><td>NationalManager</td><td>Todas las áreas del país</td><td>Tablero nacional y comparación entre áreas.</td></tr>
+        <tr><td>AreaManager</td><td>Las tiendas de su área</td><td>Tablero de área, planilla y compras de sus tiendas.</td></tr>
+        <tr><td>StoreSupervisor</td><td>Su tienda</td><td>Tablero de tienda, personal, inventario y traspasos.</td></tr>
+        <tr><td>InventoryManager</td><td>Su tienda</td><td>Stock, estantes, cubículos y movimientos.</td></tr>
+        <tr><td>Cashier</td><td>Su tienda</td><td>Punto de venta y turnos de caja.</td></tr>
+        <tr><td>ImageConsultant</td><td>Su tienda</td><td>Atención al cliente en piso, apoyo en el POS.</td></tr>
+        <tr><td>Cleaner</td><td>Su tienda</td><td>Marcaje de asistencia.</td></tr>
+        <tr><td>Customer</td><td>Solo lo propio</td><td>Catálogo, carrito, pedidos, perfil y eCloset.</td></tr>
+      </tbody>
+    </table>
+    <p>El menú lateral solo muestra las secciones habilitadas para el rol y sus permisos; si una pantalla no aparece, la cuenta no tiene ese permiso.</p>
+  </section>
+
+  <section id="tienda">
+    <h2>3. Tienda virtual</h2>
+
+    <h3>3.1 Página de inicio</h3>
+    <p>Presenta la marca, el carrusel de ofertas y los accesos a catálogo y novedades. El botón <strong>Revisar producto</strong> de cada oferta abre la ficha de esa prenda.</p>
+
+    <h3>3.2 Catálogo</h3>
+    <p>En <code>/shop/catalog</code> se listan las prendas con su precio y su disponibilidad. Los filtros permiten acotar por:</p>
+    <ul>
+      <li>categoría (tipo de prenda), marca, color y talla;</li>
+      <li>rango de precio;</li>
+      <li>texto libre sobre el nombre de la prenda;</li>
+      <li>orden por precio, novedad o nombre.</li>
+    </ul>
+    <p>Las tarjetas muestran la imagen de la prenda (o una imagen de respaldo si todavía no se cargó) y el stock disponible.</p>
+
+    <h3>3.3 Ficha de producto</h3>
+    <p>Muestra la descripción, el precio, las tallas y colores disponibles y el stock por variante. Desde ahí se elige la variante y se agrega al carrito; si no hay sesión, la aplicación pide iniciar sesión.</p>
+  </section>
+
+  <section id="carrito">
+    <h2>4. Carrito y pago</h2>
+
+    <h3>4.1 Carrito</h3>
+    <p>En <code>/shop/cart</code> se ven las líneas agregadas. Cada línea permite cambiar la cantidad o quitarla; el sistema valida que haya stock suficiente antes de aceptar el cambio.</p>
+
+    <h3>4.2 Checkout</h3>
+    <p>En <code>/shop/cart/checkout</code> se confirma la compra en dos pasos:</p>
+    <ol>
+      <li><strong>Vista previa</strong>: el sistema calcula subtotal, impuestos, descuentos, cupón aplicado y envío sin registrar nada.</li>
+      <li><strong>Confirmación</strong>: se elige la dirección de envío (la predeterminada se propone sola) y el método de pago (el predeterminado también se propone), y se confirma.</li>
+    </ol>
+    <p>Los cupones disponibles del cliente se listan con su vigencia, mínimo de compra y usos restantes. Al confirmar, la venta descuenta el stock de la tienda virtual, registra el pago y emite la factura.</p>
+    <p class="note">Si el cupón alcanzó su límite de usos o el stock cambió mientras se pagaba, la operación se rechaza con un mensaje y no se cobra nada.</p>
+  </section>
+
+  <section id="pedidos">
+    <h2>5. Mis pedidos</h2>
+    <p>En <code>/shop/my-orders</code> el cliente consulta sus compras en línea y en tienda. Se puede filtrar por estado y por fecha, y abrir el detalle de cada pedido con sus líneas, impuestos, descuentos, envío y forma de pago.</p>
+    <ul>
+      <li><strong>PAID</strong>: pagado, pendiente de preparación.</li>
+      <li><strong>SHIPPED</strong>: despachado.</li>
+      <li><strong>DELIVERED</strong>: entregado.</li>
+      <li><strong>CANCELLED</strong>: anulado; no cuenta como ingreso.</li>
+    </ul>
+  </section>
+
+  <section id="perfil">
+    <h2>6. Mi perfil</h2>
+    <p>En <code>/user/profile</code> el cliente actualiza sus datos personales, sus teléfonos y sus direcciones, y cambia la contraseña.</p>
+    <ul>
+      <li>Puede tener <strong>varias direcciones</strong> (casa, trabajo, envío) y marcar una como predeterminada.</li>
+      <li>Los métodos de pago guardados se administran desde el mismo perfil; uno queda como predeterminado.</li>
+      <li>El cambio de contraseña exige la contraseña actual.</li>
+    </ul>
+  </section>
+
+  <section id="ecloset">
+    <h2>7. Mi eCloset</h2>
+    <p>Espacio personal del cliente para organizar su clóset digital:</p>
+    <ul>
+      <li><strong>Prendas</strong>: las prendas propias que el cliente registra en su clóset.</li>
+      <li><strong>Planificador de outfits</strong>: combinaciones de prendas guardadas como conjuntos.</li>
+      <li><strong>Poses de modelo</strong>: referencias visuales para probar combinaciones.</li>
+      <li><strong>Probador</strong>: vista de la prenda sobre el modelo elegido.</li>
+    </ul>
+  </section>
+
+  <section id="pos">
+    <h2>8. Punto de venta (POS)</h2>
+    <p>En <code>/pos</code> el cajero atiende la venta presencial de su tienda:</p>
+    <ol>
+      <li>Se abre el turno de caja indicando el monto inicial.</li>
+      <li>Se agregan prendas escaneando o buscando por SKU o nombre.</li>
+      <li>Se aplican descuentos y cupones si corresponde y se elige la forma de pago.</li>
+      <li>Al cerrar el turno se declara el efectivo contado; el sistema muestra la diferencia contra lo esperado.</li>
+    </ol>
+    <p>La venta descuenta el stock del cubículo de piso de venta y queda asociada al empleado que la registró, lo que alimenta el tablero de ventas por empleado.</p>
+  </section>
+
+  <section id="inventario">
+    <h2>9. Inventario</h2>
+
+    <h3>9.1 Estantes y cubículos</h3>
+    <p>En <code>/inventory/racks</code> se administran los estantes de la tienda y sus cubículos. Cada estante pertenece a una zona: <strong>bodega</strong> o <strong>piso de venta</strong>.</p>
+
+    <h3>9.2 Stock</h3>
+    <p>En <code>/inventory/stock</code> se consulta el stock por variante con el desglose por cubículo y las alertas de mínimo. La sección de faltantes indica además cuántos proveedores de la tienda pueden surtir esa prenda y qué hacer cuando no hay ninguno.</p>
+
+    <h3>9.3 Movimientos</h3>
+    <p>En <code>/inventory/stock-movement</code> se registran las entradas, salidas y ajustes con su motivo. Cada movimiento deja el rastro de quién lo hizo y cuándo.</p>
+
+    <h3>9.4 Traspasos entre tiendas</h3>
+    <p>El traspaso se hace en dos pasos, siempre entre tiendas del alcance del usuario:</p>
+    <ol>
+      <li>Una tienda <strong>solicita</strong> unidades de una variante indicando origen, destino y cantidad. La solicitud queda pendiente.</li>
+      <li>La tienda involucrada <strong>aprueba</strong> o <strong>rechaza</strong>. Al aprobar, el stock se descuenta del origen, se suma al destino y se registra el movimiento.</li>
+    </ol>
+    <p>Si al aprobar ya no hay unidades suficientes, o el destino no tiene cubículos donde recibir, la operación se rechaza completa y el stock no se mueve.</p>
+
+    <h3>9.5 Asistencia</h3>
+    <p>El personal marca su llegada y su salida del día. Un jefe de tienda o de área puede marcar a su personal dentro de su alcance. Cada empleado tiene un solo marcaje de entrada y uno de salida por día.</p>
+  </section>
+
+  <section id="compras">
+    <h2>10. Compras y proveedores</h2>
+    <p>En <code>/purchases/purchase-orders</code> se crean las órdenes de compra a proveedores: se eligen proveedor, tienda y variantes con su cantidad y costo, y se calcula el total.</p>
+    <ul>
+      <li><strong>Borrador</strong>: se puede editar.</li>
+      <li><strong>Enviada</strong>: ya se pidió al proveedor.</li>
+      <li><strong>Recibida</strong>: ingresó el stock y la orden cuenta como egreso de la tienda.</li>
+      <li><strong>Anulada</strong>: no afecta el balance.</li>
+    </ul>
+    <p>En <code>/purchases/suppliers</code> se administran los proveedores y los que están habilitados en cada tienda. El tablero de proveedores compara precios y montos comprados.</p>
+  </section>
+
+  <section id="promociones">
+    <h2>11. Promociones</h2>
+    <ul>
+      <li><strong>Cupones</strong> (<code>/promotions/coupons</code>): código, vigencia, porcentaje o monto fijo, mínimo de compra y límite de usos. Los cupones se asignan al cliente y se controlan por uso.</li>
+      <li><strong>Descuentos</strong> (<code>/promotions/discounts</code>): rebajas por periodo aplicadas por categoría o por prenda.</li>
+    </ul>
+    <p>El tablero nacional muestra el uso de cada cupón y el impacto de cada descuento.</p>
+  </section>
+
+  <section id="rrhh">
+    <h2>12. Recursos humanos</h2>
+    <ul>
+      <li><strong>Cargos</strong>: cada cargo otorga un rol y define su alcance (tienda o área).</li>
+      <li><strong>Empleados</strong> (<code>/hr/employees</code>): contratación con sus datos, tienda o área asignada y salario; también el cambio de puesto y la baja, que conserva el historial.</li>
+      <li><strong>Planilla</strong> (<code>/hr/pay-roll</code>): se genera por período para las asignaciones vigentes, con deducciones y neto, y se marca como pagada. El resumen del período muestra lo pagado y lo pendiente.</li>
+    </ul>
+    <p class="note">Cada movimiento de personal queda en el historial de puestos, así que los reportes de periodos anteriores no cambian cuando alguien cambia de cargo.</p>
+  </section>
+
+  <section id="tableros">
+    <h2>13. Tableros de mando</h2>
+
+    <h3>13.1 Tablero de tienda</h3>
+    <p>Para el jefe de tienda y los niveles superiores. Muestra ingresos y egresos por mes, balance del período, ventas por empleado, empleado del mes, compras por proveedor, comparación de precios, productos más vendidos, gastos, stock bajo, mermas, ventas por canal, medios de pago y cuadre de caja.</p>
+
+    <h3>13.2 Tablero de área</h3>
+    <p>Compara las tiendas del área: balance por tienda, ganancia promedio mensual del área y por tienda, y el consolidado del período.</p>
+
+    <h3>13.3 Tablero nacional</h3>
+    <p>Compara las áreas y muestra el consolidado de la empresa, los mejores clientes, el uso de cupones y el impacto de los descuentos.</p>
+
+    <p>Todos los tableros aceptan un rango de fechas. Los importes del periodo se calculan con los mismos criterios en los tres niveles: ingresos por facturas pagadas, enviadas o entregadas; egresos por compras recibidas, gastos operativos y planilla pagada.</p>
+  </section>
+
+  <section id="admin">
+    <h2>14. Administración</h2>
+    <p>Solo el rol Admin. Desde aquí se mantiene la estructura de la empresa:</p>
+    <ul>
+      <li><strong>Cuentas</strong>: usuarios del sistema, su estado y sus roles.</li>
+      <li><strong>Roles</strong> (<code>/admin/roles</code>): los roles disponibles y los permisos que otorgan.</li>
+      <li><strong>Tiendas</strong> (<code>/admin/stores</code>): sucursales, bodega y tienda virtual, con su área.</li>
+      <li><strong>Áreas</strong> (<code>/admin/areas</code>): sectores que agrupan tiendas y dependen de un país.</li>
+    </ul>
+    <p>Los registros no se borran: se desactivan, para que el historial de ventas, compras y planilla siga siendo válido.</p>
+  </section>
+
+  <section id="base-datos">
+    <h2>15. Funciones y procedimientos de la base de datos</h2>
+    <p>El esquema incluye funciones y procedimientos que la aplicación invoca directamente. Los scripts están en <code>backend/query/Base de datos</code>, separados en DDL, DML, Vistas, Funciones y Procedimientos; <code>Ejecutar_Todo.sql</code> los corre en orden y <code>Pedestal_eCloset.sql</code> es el mismo contenido en un solo archivo.</p>
+
+    <h3>15.1 Funciones</h3>
+    <table>
+      <thead><tr><th>Función</th><th>Qué devuelve</th></tr></thead>
+      <tbody>
+        <tr><td><code>fn_VariantPrice</code></td><td>Precio de venta vigente de una variante.</td></tr>
+        <tr><td><code>fn_StoreStock</code></td><td>Unidades de una variante en una tienda.</td></tr>
+        <tr><td><code>fn_StoreIncome</code></td><td>Ingresos de una tienda en un rango de fechas.</td></tr>
+        <tr><td><code>fn_StoreExpenses</code></td><td>Egresos de una tienda en un rango de fechas.</td></tr>
+        <tr><td><code>fn_CustomerSpent</code></td><td>Total comprado por una persona.</td></tr>
+      </tbody>
+    </table>
+
+    <h3>15.2 Procedimientos</h3>
+    <table>
+      <thead><tr><th>Procedimiento</th><th>Dónde se usa</th></tr></thead>
+      <tbody>
+        <tr><td><code>usp_StoreBalance</code></td><td>Balance del período de la tienda.</td></tr>
+        <tr><td><code>usp_AreaBalance</code></td><td>Balance del período del área.</td></tr>
+        <tr><td><code>usp_NationalBalance</code></td><td>Balance del período de la empresa.</td></tr>
+        <tr><td><code>usp_LowStock</code></td><td>Alertas de stock bajo de la tienda.</td></tr>
+        <tr><td><code>usp_StoreShortage</code></td><td>Faltantes y recomendación de reposición.</td></tr>
+        <tr><td><code>usp_RequestStockTransfer</code></td><td>Solicitud de traspaso entre tiendas.</td></tr>
+        <tr><td><code>usp_RespondStockTransfer</code></td><td>Aprobación o rechazo del traspaso.</td></tr>
+        <tr><td><code>usp_RegisterAttendance</code></td><td>Marcaje de llegada y salida.</td></tr>
+        <tr><td><code>usp_PayrollSummary</code></td><td>Resumen de planilla del período.</td></tr>
+        <tr><td><code>usp_UserCoupons</code></td><td>Cupones vigentes del cliente en el checkout.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="problemas">
+    <h2>16. Problemas frecuentes</h2>
+
+    <h3>No veo una sección del menú</h3>
+    <p>El menú depende del rol y de los permisos de la cuenta. Si la sección no aparece, la cuenta no tiene ese permiso; se ajusta desde Administración → Roles o cambiando el cargo del empleado.</p>
+
+    <h3>No puedo agregar una prenda al carrito</h3>
+    <p>Puede que no haya sesión iniciada o que la variante no tenga stock en la tienda virtual. El mensaje indica cuál de los dos casos es.</p>
+
+    <h3>Un cupón no aparece en el checkout</h3>
+    <p>Solo se listan los cupones del cliente que están vigentes, activos y con usos disponibles.</p>
+
+    <h3>Al aprobar un traspaso aparece un error de stock</h3>
+    <p>Entre la solicitud y la aprobación pudo venderse el stock. El traspaso queda rechazado y no se mueve ninguna unidad; hay que volver a solicitarlo con la cantidad disponible.</p>
+
+    <h3>No puedo marcar la salida</h3>
+    <p>Primero hay que marcar la llegada del día, y la salida se registra una sola vez por día.</p>
+  </section>
+</main>
+
+<footer class="doc">
+  <p>Pedestal eCloset · Manual de usuario de la tercera entrega. Los datos que se ven en la aplicación son de demostración.</p>
+</footer>
+
+</body>
+</html>
