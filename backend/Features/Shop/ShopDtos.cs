@@ -84,6 +84,24 @@ public sealed class CatalogFiltersDto
     public decimal MaxPrice { get; set; }
 }
 
+// ---------------- Ofertas ----------------
+
+/// <summary>Prenda con descuento vigente para el carrusel de la portada (ShopOfferDto).</summary>
+public sealed class ShopOfferDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? Brand { get; set; }
+    public string ClotheType { get; set; } = string.Empty;
+    public string? ImageUrl { get; set; }
+    /// <summary>Precio más bajo entre las variantes activas, antes del descuento.</summary>
+    public decimal Price { get; set; }
+    /// <summary>Mayor porcentaje de descuento vigente que aplica a la prenda.</summary>
+    public decimal Percentage { get; set; }
+    public decimal FinalPrice { get; set; }
+    public bool HasStock { get; set; }
+}
+
 // ---------------- Carrito ----------------
 
 public sealed class CartItemDto

@@ -154,6 +154,105 @@ public sealed class ShopService
             new PagedResult<ClotheListItemDto>(items, total, page, pageSize));
     }
 
+    /// <summary>
+    /// Prendas de la tienda virtual con un descuento vigente, ordenadas por el mayor porcentaje.
+    /// Alimenta el carrusel de ofertas de la portada.
+    /// </summary>
+    public async Task<ServiceResult<List<ShopOfferDto>>> GetOffersAsync(int take, CancellationToken ct = default)
+    {
+        var store = await GetVirtualStoreAsync(ct);
+        var limit = take is < 1 or > 24 ? 8 : take;
+        var today = DateTime.Now;
+
+        // descuentos vigentes con las prendas y tipos de prenda a los que apuntan
+        var discounts = await _db.Discounts
+            .AsNoTracking()
+            .Include(d => d.DiscountTargets)
+            .Where(d => d.Active && d.StartDate <= today && d.FinishDate >= today)
+            .ToListAsync(ct);
+
+        var clotheDiscounts = new Dictionary<int, decimal>();
+        var typeDiscounts = new Dictionary<int, decimal>();
+
+        foreach (var discount in discounts)
+        {
+            foreach (var target in discount.DiscountTargets)
+            {
+                if (target.ClotheId.HasValue)
+                    KeepBestPercentage(clotheDiscounts, target.ClotheId.Value, discount.Percentage);
+
+                if (target.ClotheTypeId.HasValue)
+                    KeepBestPercentage(typeDiscounts, target.ClotheTypeId.Value, discount.Percentage);
+            }
+        }
+
+        if (clotheDiscounts.Count == 0 && typeDiscounts.Count == 0)
+            return ServiceResult<List<ShopOfferDto>>.Ok([]);
+
+        var clothes = await _db.Clothes
+            .AsNoTracking()
+            .Include(c => c.ClotheType)
+            .Where(c => c.Active && c.ClotheType.Active)
+            .ToListAsync(ct);
+
+        var candidates = clothes
+            .Where(c => clotheDiscounts.ContainsKey(c.Id) || typeDiscounts.ContainsKey(c.ClotheTypeId))
+            .ToList();
+
+        if (candidates.Count == 0)
+            return ServiceResult<List<ShopOfferDto>>.Ok([]);
+
+        var candidateIds = candidates.Select(c => c.Id).ToList();
+        var variants = await _db.ClotheVariants
+            .AsNoTracking()
+            .Where(v => v.Active && candidateIds.Contains(v.ClotheId))
+            .Select(v => new { v.Id, v.ClotheId, v.PriceOverride })
+            .ToListAsync(ct);
+
+        var stock = await GetStockAsync(store?.Id, variants.Select(v => v.Id).ToList(), ct);
+
+        var offers = candidates
+            .Select(c =>
+            {
+                var percentage = Math.Max(
+                    clotheDiscounts.GetValueOrDefault(c.Id),
+                    typeDiscounts.GetValueOrDefault(c.ClotheTypeId));
+
+                var clotheVariants = variants.Where(v => v.ClotheId == c.Id).ToList();
+                var prices = clotheVariants.Select(v => v.PriceOverride ?? c.BasePrice).ToList();
+                var price = prices.Count == 0 ? c.BasePrice : prices.Min();
+
+                return new ShopOfferDto
+                {
+                    Id = c.Id,
+                    Name = c.Name,
+                    Brand = c.Brand,
+                    ClotheType = c.ClotheType.Name,
+                    ImageUrl = c.ImageFileId,
+                    Price = price,
+                    Percentage = percentage,
+                    FinalPrice = decimal.Round(price * (100m - percentage) / 100m, 2),
+                    HasStock = clotheVariants.Any(v => stock.GetValueOrDefault(v.Id) > 0)
+                };
+            })
+            .Where(offer => offer.HasStock && offer.Percentage > 0m)
+            .OrderByDescending(offer => offer.Percentage)
+            .ThenBy(offer => offer.Name)
+            .Take(limit)
+            .ToList();
+
+        return ServiceResult<List<ShopOfferDto>>.Ok(offers);
+    }
+
+    // Guarda el mayor porcentaje que aplique a una prenda o a un tipo de prenda.
+    private static void KeepBestPercentage(Dictionary<int, decimal> map, int key, decimal percentage)
+    {
+        if (!map.TryGetValue(key, out var current) || percentage > current)
+        {
+            map[key] = percentage;
+        }
+    }
+
     /// <summary>Detalle de una prenda con sus variantes y la disponibilidad de la tienda virtual.</summary>
     public async Task<ServiceResult<ClotheDetailDto>> GetClotheByIdAsync(int clotheId, CancellationToken ct = default)
     {

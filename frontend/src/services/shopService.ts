@@ -230,3 +230,23 @@ export interface AvailableCoupon {
 export function listAvailableCoupons() {
   return apiGet<AvailableCoupon[]>('/api/shop/coupons');
 }
+
+/* ---------------------------- Ofertas ----------------------------------- */
+
+// Prenda con descuento vigente para el carrusel de la portada (ShopOfferDto).
+export interface ShopOffer {
+  id: number;
+  name: string;
+  brand: string | null;
+  clotheType: string;
+  imageUrl: string | null;
+  price: number;
+  percentage: number;
+  finalPrice: number;
+  hasStock: boolean;
+}
+
+// Prendas en oferta de la tienda virtual, de mayor a menor descuento.
+export function getOffers(take = 6) {
+  return apiGet<ShopOffer[]>(`/api/shop/offers${buildQuery({ take })}`);
+}

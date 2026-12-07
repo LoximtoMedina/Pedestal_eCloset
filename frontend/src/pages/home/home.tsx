@@ -1,6 +1,7 @@
 // Importacion de componentes
 import { useEffect, useState } from 'react';
 import Carousel from '../../components/carousel/carousel';
+import { getOffers, type ShopOffer } from '../../services/shopService';
 import {
   Button,
   Container,
@@ -35,6 +36,26 @@ function Home() {
   // ancla de la URL (#seccion); se usa para llegar directo a una sección desde otra página
   const { hash } = useLocation();
   const [sentMessage, setSentMessage] = useState(false);
+
+  // ofertas vigentes de la tienda virtual que alimentan el carrusel
+  const [offers, setOffers] = useState<ShopOffer[]>([]);
+
+  // el carrusel muestra las prendas en oferta; si la consulta falla quedan los slides fijos
+  useEffect(() => {
+    let cancelled = false;
+
+    getOffers(6)
+      .then((data) => {
+        if (!cancelled) setOffers(data);
+      })
+      .catch(() => {
+        if (!cancelled) setOffers([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // si la URL trae un ancla (ej. al tocar "Contactar" en el detalle del producto), baja hasta esa sección
   useEffect(() => {
@@ -116,7 +137,7 @@ function Home() {
           Nuestras mejores ofertas disponibles para ti
         </div>
 
-        <Carousel />
+        <Carousel offers={offers} />
 
         <blockquote className="pedestalCarouselQuoteBox">
           <p className="pedestalCarouselQuoteText">

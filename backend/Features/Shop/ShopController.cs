@@ -41,6 +41,15 @@ public sealed class ShopController : ControllerBase
         return this.ToActionResult(result, StatusCodes.Status200OK);
     }
 
+    [HttpGet("offers")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(List<ShopOfferDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOffers([FromQuery] int take, CancellationToken ct)
+    {
+        var result = await _shopService.GetOffersAsync(take, ct);
+        return this.ToActionResult(result, StatusCodes.Status200OK);
+    }
+
     [HttpGet("catalog/filters")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(CatalogFiltersDto), StatusCodes.Status200OK)]
