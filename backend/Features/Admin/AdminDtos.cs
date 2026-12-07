@@ -143,6 +143,29 @@ public sealed class NationListItemDto
     public DateTime RegistrationDate { get; set; }
 }
 
+/// <summary>
+/// Resumen de administración: ingresos, egresos, balance y planilla del alcance
+/// consultado (nación completa, un área o una tienda) en un rango de fechas.
+/// </summary>
+public sealed class AdminSummaryDto
+{
+    /// <summary>Nación, área o tienda sobre la que se calculó el resumen.</summary>
+    public string ScopeName { get; set; } = string.Empty;
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    public decimal Income { get; set; }
+    public decimal Expenses { get; set; }
+    public decimal Profit { get; set; }
+    public int StoreCount { get; set; }
+    public int AreaCount { get; set; }
+    public int EmployeeCount { get; set; }
+    public decimal PayrollGross { get; set; }
+    public decimal PayrollDeductions { get; set; }
+    public decimal PayrollNet { get; set; }
+    public decimal PayrollPaid { get; set; }
+    public decimal PayrollPending { get; set; }
+}
+
 /// <summary>Datos para crear o editar un país.</summary>
 public sealed class NationUpsertDto
 {

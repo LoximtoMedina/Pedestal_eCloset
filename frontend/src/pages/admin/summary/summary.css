@@ -1,0 +1,57 @@
+/* Contenedor principal de la página dentro del área de trabajo del dashboard */
+.summaryPage {
+  padding: 1.5rem;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Encabezado de la página */
+.summaryPageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/* Barra de filtros */
+.summaryFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+/* Rejilla de indicadores */
+.summaryStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Cada tarjeta de indicador */
+.summaryStatCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* Ajustes para tablet y móvil */
+@media (max-width: 900px) {
+  .summaryStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .summaryPage {
+    padding: 1rem;
+  }
+
+  .summaryStats {
+    grid-template-columns: 1fr;
+  }
+}

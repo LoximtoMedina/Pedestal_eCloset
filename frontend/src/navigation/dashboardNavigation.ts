@@ -80,6 +80,7 @@ const allNavSections: DashboardNavSection[] = [
     icon: IconShieldLock,
     permission: 'security.read',
     links: [
+      { label: 'Resumen', link: '/admin/summary' },
       { label: 'Países', link: '/admin/nations' },
       { label: 'Productos', link: '/admin/products' },
       { label: 'Áreas', link: '/admin/areas' },

@@ -25,6 +25,7 @@ import RolesAdmin from '../pages/admin/roles/roles';
 import AreasAdmin from '../pages/admin/areas/areas';
 import NationsAdmin from '../pages/admin/nations/nations';
 import ProductsAdmin from '../pages/admin/products/products';
+import SummaryAdmin from '../pages/admin/summary/summary';
 import StoresAdmin from '../pages/admin/stores/stores';
 
 // Ruta de Auth
@@ -202,6 +203,7 @@ function AppRoutes() {
 
           {/* Admin */}
           <Route element={<ProtectedRoute requiredPermission="security.read" />}>
+            <Route path="/admin/summary" element={<SummaryAdmin />} />
             <Route path="/admin/products" element={<ProductsAdmin />} />
             <Route path="/admin/nations" element={<NationsAdmin />} />
             <Route path="/admin/areas" element={<AreasAdmin />} />

@@ -20,11 +20,191 @@ public sealed class AdminService
 
     private readonly PedestalDbContext _db;
     private readonly AuditService _audit;
+    private readonly DatabaseProcedures _procedures;
 
-    public AdminService(PedestalDbContext db, AuditService audit)
+    public AdminService(PedestalDbContext db, AuditService audit, DatabaseProcedures procedures)
     {
         _db = db;
         _audit = audit;
+        _procedures = procedures;
+    }
+
+    // ------------------------------------------------------------------
+    // Resumen de administración
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Ingresos, egresos, balance, personal y planilla del alcance pedido.
+    /// Sin filtros devuelve la nación completa y los últimos doce meses.
+    /// </summary>
+    public async Task<ServiceResult<AdminSummaryDto>> GetSummaryAsync(
+        int? storeId, int? areaId, DateOnly? from, DateOnly? to,
+        ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+
+        var periodTo = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var periodFrom = from ?? periodTo.AddMonths(-11);
+        if (periodFrom > periodTo)
+        {
+            return ServiceResult<AdminSummaryDto>.Fail(
+                400, "Período inválido", "La fecha inicial no puede ser posterior a la final.");
+        }
+
+        // El alcance del token manda sobre lo que pida el cliente.
+        var targetStoreId = storeId;
+        var targetAreaId = areaId;
+
+        if (!scope.IsGlobal)
+        {
+            if (scope.Scope == DataScope.Area)
+            {
+                targetAreaId = scope.AreaId;
+                targetStoreId = null;
+            }
+            else if (scope.Scope == DataScope.Store)
+            {
+                targetStoreId = scope.StoreId;
+                targetAreaId = null;
+            }
+            else
+            {
+                return ServiceResult<AdminSummaryDto>.Fail(
+                    403, "Fuera de alcance", "Tu rol no puede consultar el resumen.");
+            }
+        }
+
+        if (targetAreaId.HasValue && !scope.AllowsArea(targetAreaId.Value))
+        {
+            return ServiceResult<AdminSummaryDto>.Fail(
+                403, "Fuera de alcance", "El área no pertenece a tu alcance.");
+        }
+
+        if (targetAreaId.HasValue &&
+            !await _db.WorkAreas.AnyAsync(area => area.Id == targetAreaId.Value && area.Active, ct))
+        {
+            return ServiceResult<AdminSummaryDto>.Fail(
+                404, "Área no encontrada", "No existe un área activa con ese id.");
+        }
+
+        var storesQuery = _db.Stores.AsNoTracking().Where(store => store.Active);
+
+        if (targetStoreId.HasValue)
+        {
+            storesQuery = storesQuery.Where(store => store.Id == targetStoreId.Value);
+        }
+        else if (targetAreaId.HasValue)
+        {
+            storesQuery = storesQuery.Where(store => store.WorkAreaId == targetAreaId.Value);
+        }
+
+        var stores = await storesQuery
+            .Select(store => new { store.Id, store.Name, store.WorkAreaId })
+            .ToListAsync(ct);
+
+        if (targetStoreId.HasValue && stores.Count == 0)
+        {
+            return ServiceResult<AdminSummaryDto>.Fail(
+                404, "Tienda no encontrada", "No existe una tienda activa con ese id.");
+        }
+
+        var storeIds = stores.Select(store => store.Id).ToList();
+
+        // Nombre del alcance para el encabezado del panel.
+        string scopeName;
+        if (targetStoreId.HasValue)
+        {
+            scopeName = stores.FirstOrDefault()?.Name ?? "Tienda";
+        }
+        else if (targetAreaId.HasValue)
+        {
+            scopeName = await _db.WorkAreas.AsNoTracking()
+                .Where(area => area.Id == targetAreaId.Value)
+                .Select(area => area.Name)
+                .FirstOrDefaultAsync(ct) ?? "Área";
+        }
+        else
+        {
+            scopeName = await _db.Nations.AsNoTracking()
+                .Where(nation => nation.Active)
+                .Select(nation => nation.Name)
+                .FirstOrDefaultAsync(ct) ?? "Nación";
+        }
+
+        // Los importes salen de las mismas funciones que usan los dashboards
+        // (fn_StoreIncome / fn_StoreExpenses) para que los números coincidan.
+        decimal income;
+        decimal expenses;
+
+        if (targetStoreId.HasValue)
+        {
+            var balance = await _procedures.StoreBalanceAsync(
+                targetStoreId.Value, periodFrom, periodTo, ct);
+            income = balance.Income;
+            expenses = balance.Expenses;
+        }
+        else if (targetAreaId.HasValue)
+        {
+            var balance = await _procedures.AreaBalanceAsync(
+                targetAreaId.Value, periodFrom, periodTo, ct);
+            income = balance.Income;
+            expenses = balance.Expenses;
+        }
+        else
+        {
+            var nationId = await _db.Nations.AsNoTracking()
+                .Where(nation => nation.Active)
+                .Select(nation => (int?)nation.Id)
+                .FirstOrDefaultAsync(ct);
+
+            var balance = await _procedures.NationalBalanceAsync(
+                nationId, periodFrom, periodTo, ct);
+            income = balance.Income;
+            expenses = balance.Expenses;
+        }
+
+        // Planilla de los períodos que se cruzan con el rango consultado.
+        var payroll = await _db.Payrolls.AsNoTracking()
+            .Where(row =>
+                row.Active &&
+                storeIds.Contains(row.StoreId) &&
+                row.PeriodStart <= periodTo &&
+                row.PeriodEnd >= periodFrom)
+            .Select(row => new { row.GrossAmount, row.Deductions, row.NetAmount, row.PaidDate })
+            .ToListAsync(ct);
+
+        var employeeCount = await _db.PositionHistorials.AsNoTracking()
+            .Where(history =>
+                history.Active &&
+                history.LastDate == null &&
+                history.StoreId != null &&
+                storeIds.Contains(history.StoreId.Value))
+            .Select(history => history.EmployeeId)
+            .Distinct()
+            .CountAsync(ct);
+
+        var payrollNet = payroll.Sum(row => row.NetAmount ?? 0m);
+        var payrollPaid = payroll
+            .Where(row => row.PaidDate != null)
+            .Sum(row => row.NetAmount ?? 0m);
+
+        return ServiceResult<AdminSummaryDto>.Ok(new AdminSummaryDto
+        {
+            ScopeName = scopeName,
+            From = periodFrom,
+            To = periodTo,
+            Income = income,
+            Expenses = expenses,
+            Profit = income - expenses,
+            StoreCount = stores.Count,
+            AreaCount = stores.Select(store => store.WorkAreaId).Distinct().Count(),
+            EmployeeCount = employeeCount,
+            PayrollGross = payroll.Sum(row => row.GrossAmount),
+            PayrollDeductions = payroll.Sum(row => row.Deductions),
+            PayrollNet = payrollNet,
+            PayrollPaid = payrollPaid,
+            PayrollPending = payrollNet - payrollPaid
+        });
     }
 
     // ------------------------------------------------------------------

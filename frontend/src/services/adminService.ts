@@ -219,3 +219,37 @@ export function updateNation(id: number, payload: NationUpsertPayload) {
 export function deactivateNation(id: number) {
   return apiDelete(`/api/admin/nations/${id}`);
 }
+
+/* ---------------------------- Resumen ----------------------------------- */
+
+// Resumen financiero y de planilla del alcance consultado (AdminSummaryDto).
+export interface AdminSummary {
+  scopeName: string;
+  from: string;
+  to: string;
+  income: number;
+  expenses: number;
+  profit: number;
+  storeCount: number;
+  areaCount: number;
+  employeeCount: number;
+  payrollGross: number;
+  payrollDeductions: number;
+  payrollNet: number;
+  payrollPaid: number;
+  payrollPending: number;
+}
+
+// Sin filtros devuelve la nación completa y los últimos doce meses.
+export function getAdminSummary(
+  query: { storeId?: number; areaId?: number; from?: string; to?: string } = {}
+) {
+  return apiGet<AdminSummary>(
+    `/api/admin/summary${buildQuery({
+      storeId: query.storeId,
+      areaId: query.areaId,
+      from: query.from,
+      to: query.to,
+    })}`
+  );
+}
