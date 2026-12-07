@@ -148,6 +148,11 @@ export function changeEmployeePosition(id: number, payload: ChangePositionPayloa
   return apiPost<EmployeeDetail>(`/api/hr/employees/${id}/change-position`, payload);
 }
 
+// Ajusta el sueldo del empleado sin cambiar su cargo (aumento o reducción).
+export function adjustEmployeeSalary(id: number, salary: number) {
+  return apiPut<EmployeeDetail>(`/api/hr/employees/${id}/salary`, { salary });
+}
+
 export function terminateEmployee(
   id: number,
   payload: { terminationDate: string | null; reason: string | null }

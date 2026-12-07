@@ -9,6 +9,7 @@ import {
   Button,
   Group,
   Modal,
+  NumberInput,
   Paper,
   Select,
   Stack,
@@ -18,13 +19,21 @@ import {
   Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconAlertCircle, IconCash, IconPlus, IconSearch } from '@tabler/icons-react';
+import {
+  IconAdjustments,
+  IconAlertCircle,
+  IconCash,
+  IconPlus,
+  IconSearch,
+} from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { listStores } from '../../../services/adminService';
 import {
+  adjustEmployeeSalary,
   generatePayroll,
+  getEmployee,
   listPayroll,
   payPayroll,
   type PayrollItem,
@@ -79,6 +88,40 @@ function PayRoll() {
     periodEnd: '',
     storeId: '',
   });
+
+  // ajuste de sueldo: planilla elegida y valor nuevo
+  const [salaryTarget, setSalaryTarget] = useState<PayrollItem | null>(null);
+  const [salaryValue, setSalaryValue] = useState<number | string>('');
+  const [salarySaving, setSalarySaving] = useState(false);
+
+  // abre el ajuste con el sueldo actual del empleado
+  const openSalary = async (row: PayrollItem) => {
+    setError(null);
+    try {
+      const detail = await getEmployee(row.employeeId);
+      setSalaryValue(detail.salary);
+      setSalaryTarget(row);
+    } catch (detailError) {
+      setError(detailError instanceof Error ? detailError.message : 'No se pudo abrir el empleado.');
+    }
+  };
+
+  // guarda el aumento o la reducción del sueldo
+  const handleSaveSalary = async () => {
+    if (!salaryTarget || salarySaving) return;
+
+    setSalarySaving(true);
+    setError(null);
+    try {
+      await adjustEmployeeSalary(salaryTarget.employeeId, Number(salaryValue) || 0);
+      setSalaryTarget(null);
+      await loadData(1);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'No se pudo ajustar el sueldo.');
+    } finally {
+      setSalarySaving(false);
+    }
+  };
 
   // Trae una página de planillas; la primera reemplaza y las siguientes se suman.
   const loadData = useCallback(async (targetPage = 1) => {
@@ -327,6 +370,13 @@ function PayRoll() {
                     <Group gap={4} justify="flex-end" wrap="nowrap">
                       <ActionIcon
                         variant="subtle"
+                        aria-label={`Ajustar el sueldo de ${row.employeeName}`}
+                        onClick={() => void openSalary(row)}
+                      >
+                        <IconAdjustments size={16} />
+                      </ActionIcon>
+                      <ActionIcon
+                        variant="subtle"
                         color="teal"
                         aria-label={`Marcar como pagada la planilla de ${row.employeeName}`}
                         onClick={() => void handlePay(row)}
@@ -360,6 +410,35 @@ function PayRoll() {
           </Group>
         )}
       </Paper>
+
+      {/* Ajuste de sueldo (aumento o reducción) */}
+      <Modal
+        opened={salaryTarget !== null}
+        onClose={() => setSalaryTarget(null)}
+        title="Ajustar sueldo"
+        centered
+      >
+        <Stack gap="sm">
+          <Text size="sm">
+            {salaryTarget ? `Empleado: ${salaryTarget.employeeName}` : ''}
+          </Text>
+          <NumberInput
+            label="Sueldo"
+            min={0}
+            decimalScale={2}
+            value={salaryValue}
+            onChange={setSalaryValue}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setSalaryTarget(null)}>
+              Cancelar
+            </Button>
+            <Button loading={salarySaving} onClick={() => void handleSaveSalary()}>
+              Guardar sueldo
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       {/* Formulario para generar la planilla */}
       <Modal opened={formOpened} onClose={closeForm} title="Generar planilla" centered>

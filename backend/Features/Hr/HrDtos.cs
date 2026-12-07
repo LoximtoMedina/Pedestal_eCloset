@@ -163,6 +163,13 @@ public sealed class ChangePositionDto
     public DateOnly? EffectiveDate { get; set; }
 }
 
+/// <summary>Ajuste de sueldo del empleado: aumento o reducción (AdjustSalaryDto).</summary>
+public sealed class AdjustSalaryDto
+{
+    [Required, Range(0.01, 1000000)]
+    public decimal Salary { get; set; }
+}
+
 /// <summary>Despido del empleado (borrado lógico + bloqueo de su cuenta).</summary>
 public sealed class TerminateEmployeeDto
 {

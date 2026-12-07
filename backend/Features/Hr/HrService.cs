@@ -825,6 +825,52 @@ public sealed class HrService
     /// Cambia el cargo, la tienda o el salario: cierra la asignación vigente y
     /// abre una nueva. Solo puede existir una asignación vigente por empleado.
     /// </summary>
+    /// <summary>
+    /// Ajusta el sueldo del empleado sobre su asignación vigente, sin cambiar de
+    /// cargo ni de tienda. Sirve para los aumentos y reducciones de la planilla.
+    /// </summary>
+    public async Task<ServiceResult<EmployeeDetailDto>> AdjustSalaryAsync(
+        int employeeId, AdjustSalaryDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+
+        if (!await CanAccessEmployeeAsync(scope, employeeId, ct))
+        {
+            return ServiceResult<EmployeeDetailDto>.Fail(
+                404, "Empleado no encontrado", "No existe un empleado con ese id dentro de tu alcance.");
+        }
+
+        var employee = await _db.Employees
+            .FirstOrDefaultAsync(item => item.Id == employeeId && item.Active, ct);
+        if (employee is null)
+        {
+            return ServiceResult<EmployeeDetailDto>.Fail(404, "Empleado no encontrado", "No existe un empleado activo con ese id.");
+        }
+
+        var current = await _db.PositionHistorials
+            .FirstOrDefaultAsync(history =>
+                history.EmployeeId == employeeId && history.Active && history.LastDate == null, ct);
+        if (current is null)
+        {
+            return ServiceResult<EmployeeDetailDto>.Fail(
+                409, "Sin asignación vigente", "El empleado no tiene una asignación de cargo vigente.");
+        }
+
+        var now = DateTime.UtcNow;
+        current.Salary = dto.Salary;
+        employee.Salary = dto.Salary;
+        employee.UpdatedAt = now;
+
+        _audit.Log(nameof(Employee), "UPDATE", employeeId.ToString(), user.GetAccountId(), new
+        {
+            Salary = dto.Salary
+        });
+
+        await _db.SaveChangesAsync(ct);
+
+        return await GetEmployeeAsync(employeeId, user, ct);
+    }
+
     public async Task<ServiceResult<EmployeeDetailDto>> ChangePositionAsync(
         int employeeId, ChangePositionDto dto, ClaimsPrincipal user, CancellationToken ct = default)
     {

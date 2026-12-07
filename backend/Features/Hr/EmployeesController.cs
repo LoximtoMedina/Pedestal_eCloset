@@ -76,6 +76,18 @@ public sealed class EmployeesController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Ajusta el sueldo del empleado sin cambiar su cargo (aumento o reducción).</summary>
+    [HttpPut("{id:int}/salary")]
+    [Authorize(Policy = PermissionCodes.HrUpdate)]
+    [ProducesResponseType(typeof(EmployeeDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AdjustSalary(
+        [FromRoute] int id, [FromBody] AdjustSalaryDto dto, CancellationToken ct)
+    {
+        var result = await _hrService.AdjustSalaryAsync(id, dto, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Despide al empleado y bloquea su cuenta.</summary>
     [HttpPost("{id:int}/terminate")]
     [Authorize(Policy = PermissionCodes.HrDelete)]
