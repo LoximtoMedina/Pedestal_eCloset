@@ -1,6 +1,6 @@
 // Servicio del cliente autenticado (alcance SELF). Los tipos reflejan los DTO
 // del backend (backend/Features/User/UserDtos.cs). Todos exigen token.
-import { apiGet, apiPost, apiPut, buildQuery, type PagedResult } from './apiClient';
+import { apiDelete, apiGet, apiPost, apiPut, buildQuery, type PagedResult } from './apiClient';
 
 /* ----------------------------- Perfil ----------------------------------- */
 
@@ -67,6 +67,11 @@ export function createAddress(payload: AddressPayload) {
 
 export function updateAddress(id: number, payload: AddressPayload) {
   return apiPut<AddressItem>(`/api/user/addresses/${id}`, payload);
+}
+
+// Borrado lógico de una dirección del cliente.
+export function deleteAddress(id: number) {
+  return apiDelete(`/api/user/addresses/${id}`);
 }
 
 /* ----------------------------- Tarjetas --------------------------------- */

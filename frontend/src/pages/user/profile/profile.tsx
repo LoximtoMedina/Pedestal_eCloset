@@ -4,6 +4,7 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router';
 import {
+  ActionIcon,
   Avatar,
   Badge,
   Button,
@@ -16,17 +17,19 @@ import {
   Textarea,
   Title,
 } from '@mantine/core';
-import { IconDeviceFloppy, IconLock } from '@tabler/icons-react';
+import { IconDeviceFloppy, IconLock, IconPlus, IconTrash } from '@tabler/icons-react';
 import type { HeaderNavItem } from '../../../components/header/header';
 import { useAuth } from '../../../hooks/authHook';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { changePassword } from '../../../services/authService';
 import {
   createAddress,
+  deleteAddress,
   getProfile,
   listAddresses,
   updateAddress,
   updateProfile,
+  type AddressItem,
 } from '../../../services/userService';
 import './profile.css';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
@@ -97,6 +100,8 @@ function Profile() {
   });
   // id de la dirección predeterminada, si el cliente ya tiene una
   const [addressId, setAddressId] = useState<number | null>(null);
+  // todas las direcciones del cliente (el modelo soporta más de una)
+  const [addresses, setAddresses] = useState<AddressItem[]>([]);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(emptyPasswordForm);
@@ -149,6 +154,7 @@ function Profile() {
           addressLine: defaultAddress?.direction ?? '',
         }));
         setAddressId(defaultAddress?.id ?? null);
+        setAddresses(addresses);
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
@@ -162,6 +168,41 @@ function Profile() {
       cancelled = true;
     };
   }, []);
+
+  // Carga una dirección existente en el formulario para editarla.
+  const handleSelectAddress = (address: AddressItem) => {
+    setAddressId(address.id);
+    setForm((current) => ({
+      ...current,
+      city: address.city ?? '',
+      addressLine: address.direction,
+    }));
+  };
+
+  // Deja el formulario listo para guardar una dirección nueva.
+  const handleNewAddress = () => {
+    setAddressId(null);
+    setForm((current) => ({ ...current, city: '', addressLine: '' }));
+  };
+
+  // Borra la dirección elegida y refresca la lista.
+  const handleDeleteAddress = async (address: AddressItem) => {
+    setProfileError('');
+    try {
+      await deleteAddress(address.id);
+      const remaining = await listAddresses();
+      setAddresses(remaining);
+
+      // si se borró la que estaba en el formulario, se limpia
+      if (addressId === address.id) {
+        handleNewAddress();
+      }
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'No se pudo eliminar la dirección.'
+      );
+    }
+  };
 
   // Guarda el perfil y, si escribió dirección, su dirección predeterminada.
   const handleSaveProfile = async () => {
@@ -342,6 +383,63 @@ function Profile() {
               value={form.addressLine}
               onChange={changeProfileField('addressLine')}
             />
+
+            {/* Direcciones guardadas: se pueden agregar, editar y borrar */}
+            <Stack gap="xs">
+              <Group justify="space-between" align="center">
+                <Text size="sm" fw={600}>
+                  Mis direcciones
+                </Text>
+                <Button
+                  size="compact-sm"
+                  variant="light"
+                  leftSection={<IconPlus size={14} />}
+                  onClick={handleNewAddress}
+                >
+                  Nueva
+                </Button>
+              </Group>
+
+              {addresses.length === 0 && (
+                <Text size="xs" c="dimmed">
+                  Todavía no tienes direcciones guardadas.
+                </Text>
+              )}
+
+              {addresses.map((address) => (
+                <Group key={address.id} justify="space-between" align="center" wrap="nowrap">
+                  <div>
+                    <Text size="sm">
+                      {address.direction}
+                      {address.city ? `, ${address.city}` : ''}
+                    </Text>
+                    {address.isDefault && (
+                      <Badge size="xs" variant="light" color="teal">
+                        Predeterminada
+                      </Badge>
+                    )}
+                  </div>
+                  <Group gap={4} wrap="nowrap">
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      onClick={() => handleSelectAddress(address)}
+                    >
+                      Editar
+                    </Button>
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      aria-label={`Eliminar dirección ${address.direction}`}
+                      onClick={() => void handleDeleteAddress(address)}
+                    >
+                      <IconTrash size={14} />
+                    </ActionIcon>
+                  </Group>
+                </Group>
+              ))}
+            </Stack>
             <Group justify="space-between" align="center">
               {profileError ? (
                 <Text size="xs" c="red">
