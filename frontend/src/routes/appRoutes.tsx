@@ -49,6 +49,7 @@ import Home from '../pages/home/home';
 import Legal from '../pages/legal/legal';
 
 // Ruta de HR
+import Assignments from '../pages/hr/assignments/assignments';
 import Attendance from '../pages/hr/attendance/attendance';
 import Employees from '../pages/hr/employees/employees';
 import PayRoll from '../pages/hr/payRoll/payRoll';
@@ -246,6 +247,7 @@ function AppRoutes() {
           {/* HR */}
           <Route element={<ProtectedRoute requiredPermission="hr.read" />}>
             <Route path="/hr/attendance" element={<Attendance />} />
+            <Route path="/hr/assignments" element={<Assignments />} />
             <Route path="/hr/employees" element={<Employees />} />
             <Route path="/hr/pay-roll" element={<PayRoll />} />
           </Route>

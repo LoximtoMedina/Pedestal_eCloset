@@ -95,6 +95,7 @@ const allNavSections: DashboardNavSection[] = [
     links: [
       { label: 'Empleados', link: '/hr/employees' },
       { label: 'Asistencia', link: '/hr/attendance' },
+      { label: 'Asignaciones', link: '/hr/assignments' },
       { label: 'Nómina', link: '/hr/pay-roll' },
     ],
   },

@@ -1,0 +1,109 @@
+/* Contenedor principal de la página dentro del área de trabajo del dashboard */
+.assignmentsPage {
+  padding: 1.5rem;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Encabezado de la página */
+.assignmentsPageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/* Buscador del personal */
+.assignmentsSearch {
+  max-width: 420px;
+}
+
+/* Tablero: personal a la izquierda y tiendas a la derecha */
+.assignmentsBoard {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+/* Lista del personal con scroll propio */
+.assignmentsPoolList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* Tarjeta arrastrable de un empleado */
+.assignmentsEmployeeCard {
+  border: 1px dashed var(--mantine-color-gray-4);
+  border-radius: var(--mantine-radius-sm);
+  padding: 0.45rem 0.6rem;
+  cursor: grab;
+  background: var(--mantine-color-body);
+}
+
+/* Mientras se está arrastrando */
+.assignmentsEmployeeCard.isDragging {
+  opacity: 0.45;
+}
+
+/* Rejilla de tiendas */
+.assignmentsStores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+/* Columna de una tienda como destino del drop */
+.assignmentsStore {
+  min-height: 140px;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+/* Tienda resaltada al pasar un empleado por encima */
+.assignmentsStore.isTarget {
+  border-color: var(--mantine-color-teal-5);
+  background: var(--mantine-color-teal-0);
+}
+
+/* Personal dentro de cada tienda */
+.assignmentsStoreList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Ficha compacta de un empleado asignado */
+.assignmentsEmployeeChip {
+  border-radius: var(--mantine-radius-sm);
+  padding: 0.25rem 0.5rem;
+  font-size: var(--mantine-font-size-xs);
+  background: var(--mantine-color-gray-1);
+  cursor: grab;
+}
+
+/* Contenido de la ventana de confirmación */
+.assignmentsConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+/* Una sola columna en pantallas angostas */
+@media (max-width: 900px) {
+  .assignmentsBoard {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .assignmentsPage {
+    padding: 1rem;
+  }
+}
