@@ -23,6 +23,7 @@ import ProtectedRoute from './protectedRoutes';
 // Ruta de Admin
 import RolesAdmin from '../pages/admin/roles/roles';
 import AreasAdmin from '../pages/admin/areas/areas';
+import NationsAdmin from '../pages/admin/nations/nations';
 import StoresAdmin from '../pages/admin/stores/stores';
 
 // Ruta de Auth
@@ -198,6 +199,7 @@ function AppRoutes() {
 
           {/* Admin */}
           <Route element={<ProtectedRoute requiredPermission="security.read" />}>
+            <Route path="/admin/nations" element={<NationsAdmin />} />
             <Route path="/admin/areas" element={<AreasAdmin />} />
             <Route path="/admin/roles" element={<RolesAdmin />} />
             <Route path="/admin/stores" element={<StoresAdmin />} />

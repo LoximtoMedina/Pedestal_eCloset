@@ -7,6 +7,8 @@ public sealed class AreaListItemDto
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public int NationId { get; set; }
+    public string NationName { get; set; } = string.Empty;
     public string? Description { get; set; }
     public int StoreCount { get; set; }
     public string? ManagerName { get; set; }
@@ -19,6 +21,13 @@ public sealed class AreaUpsertDto
 {
     [Required, StringLength(100)]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// País al que pertenece el área. Si se omite se usa el único país activo;
+    /// con varios países activos es obligatorio indicarlo.
+    /// </summary>
+    [Range(1, int.MaxValue)]
+    public int? NationId { get; set; }
 
     [StringLength(250)]
     public string? Description { get; set; }
@@ -119,4 +128,35 @@ public sealed class AccountRoleDto
     public int HierarchyLevel { get; set; }
     public string ScopeType { get; set; } = string.Empty;
     public DateTime RegistrationDate { get; set; }
+}
+
+/// <summary>Fila del listado de países: incluye cuántas áreas activas agrupa.</summary>
+public sealed class NationListItemDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? IsoCode { get; set; }
+    public string? CurrencyCode { get; set; }
+    public string? Description { get; set; }
+    public int AreaCount { get; set; }
+    public bool Active { get; set; }
+    public DateTime RegistrationDate { get; set; }
+}
+
+/// <summary>Datos para crear o editar un país.</summary>
+public sealed class NationUpsertDto
+{
+    [Required, StringLength(60)]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Código ISO 3166-1 alfa-3 (ej. HND).</summary>
+    [StringLength(3, MinimumLength = 3)]
+    public string? IsoCode { get; set; }
+
+    /// <summary>Moneda del país (ej. HNL).</summary>
+    [StringLength(3, MinimumLength = 3)]
+    public string? CurrencyCode { get; set; }
+
+    [StringLength(200)]
+    public string? Description { get; set; }
 }

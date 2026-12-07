@@ -166,6 +166,8 @@ public partial class PedestalDbContext : DbContext
 
     public virtual DbSet<VwVariantSale> VwVariantSales { get; set; }
 
+    public virtual DbSet<Nation> Nations { get; set; }
+
     public virtual DbSet<WorkArea> WorkAreas { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -1643,6 +1645,20 @@ public partial class PedestalDbContext : DbContext
             entity.Property(e => e.StoreId).HasColumnName("Store_Id");
         });
 
+        modelBuilder.Entity<Nation>(entity =>
+        {
+            entity.ToTable("Nation");
+
+            entity.HasIndex(e => e.Name, "UQ_Nation_Name").IsUnique();
+
+            entity.Property(e => e.Active).HasDefaultValue(true, "DF_Nation_Active");
+            entity.Property(e => e.CurrencyCode).HasMaxLength(3).IsFixedLength();
+            entity.Property(e => e.Description).HasMaxLength(200);
+            entity.Property(e => e.IsoCode).HasMaxLength(3).IsFixedLength();
+            entity.Property(e => e.Name).HasMaxLength(60);
+            entity.Property(e => e.RegistrationDate).HasDefaultValueSql("(sysutcdatetime())", "DF_Nation_RegistrationDate");
+        });
+
         modelBuilder.Entity<WorkArea>(entity =>
         {
             entity.ToTable("WorkArea");
@@ -1652,7 +1668,13 @@ public partial class PedestalDbContext : DbContext
             entity.Property(e => e.Active).HasDefaultValue(true, "DF_WorkArea_Active");
             entity.Property(e => e.Description).HasMaxLength(200);
             entity.Property(e => e.Name).HasMaxLength(45);
+            entity.Property(e => e.NationId).HasColumnName("Nation_Id");
             entity.Property(e => e.RegistrationDate).HasDefaultValueSql("(sysutcdatetime())", "DF_WorkArea_RegistrationDate");
+
+            entity.HasOne(d => d.Nation).WithMany(p => p.WorkAreas)
+                .HasForeignKey(d => d.NationId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WorkArea_Nation");
         });
 
         OnModelCreatingPartial(modelBuilder);

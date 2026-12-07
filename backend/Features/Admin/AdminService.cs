@@ -28,6 +28,180 @@ public sealed class AdminService
     }
 
     // ------------------------------------------------------------------
+    // Países
+    // ------------------------------------------------------------------
+
+    /// <summary>Países activos con la cantidad de áreas activas que agrupa cada uno.</summary>
+    public async Task<ServiceResult<List<NationListItemDto>>> GetNationsAsync(CancellationToken ct = default)
+    {
+        var items = await _db.Nations.AsNoTracking()
+            .Where(nation => nation.Active)
+            .OrderBy(nation => nation.Name)
+            .Select(nation => new NationListItemDto
+            {
+                Id = nation.Id,
+                Name = nation.Name,
+                IsoCode = nation.IsoCode,
+                CurrencyCode = nation.CurrencyCode,
+                Description = nation.Description,
+                AreaCount = nation.WorkAreas.Count(area => area.Active),
+                Active = nation.Active,
+                RegistrationDate = nation.RegistrationDate
+            })
+            .ToListAsync(ct);
+
+        return ServiceResult<List<NationListItemDto>>.Ok(items);
+    }
+
+    /// <summary>Registra un país nuevo; el nombre es único en toda la tabla.</summary>
+    public async Task<ServiceResult<NationListItemDto>> CreateNationAsync(
+        NationUpsertDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        if (!scope.IsGlobal)
+        {
+            return ServiceResult<NationListItemDto>.Fail(
+                403, "Fuera de alcance", "Solo los roles globales pueden administrar países.");
+        }
+
+        var name = dto.Name.Trim();
+
+        // El nombre es único sin importar si el país está activo o no.
+        var duplicated = await _db.Nations.AnyAsync(nation => nation.Name == name, ct);
+        if (duplicated)
+        {
+            return ServiceResult<NationListItemDto>.Fail(
+                409, "País duplicado", "Ya existe un país con ese nombre.");
+        }
+
+        var nation = new Nation
+        {
+            Name = name,
+            IsoCode = NormalizeCode(dto.IsoCode),
+            CurrencyCode = NormalizeCode(dto.CurrencyCode),
+            Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
+            RegistrationDate = DateTime.UtcNow,
+            Active = true
+        };
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _db.Nations.Add(nation);
+        await _db.SaveChangesAsync(ct);
+
+        // La auditoría necesita el Id que acaba de asignar la base de datos.
+        _audit.Log(
+            nameof(Nation),
+            "INSERT",
+            nation.Id.ToString(),
+            user.GetAccountId(),
+            new { nation.Name, nation.IsoCode, nation.CurrencyCode, nation.Active });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<NationListItemDto>.Ok(ToNationListItemDto(nation, 0), 201);
+    }
+
+    /// <summary>Actualiza los datos de un país existente.</summary>
+    public async Task<ServiceResult<NationListItemDto>> UpdateNationAsync(
+        int nationId, NationUpsertDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        if (!scope.IsGlobal)
+        {
+            return ServiceResult<NationListItemDto>.Fail(
+                403, "Fuera de alcance", "Solo los roles globales pueden administrar países.");
+        }
+
+        var nation = await _db.Nations
+            .FirstOrDefaultAsync(item => item.Id == nationId && item.Active, ct);
+        if (nation is null)
+        {
+            return ServiceResult<NationListItemDto>.Fail(
+                404, "País no encontrado", "No existe un país activo con ese id.");
+        }
+
+        var name = dto.Name.Trim();
+
+        var duplicated = await _db.Nations
+            .AnyAsync(other => other.Id != nationId && other.Name == name, ct);
+        if (duplicated)
+        {
+            return ServiceResult<NationListItemDto>.Fail(
+                409, "País duplicado", "Ya existe otro país con ese nombre.");
+        }
+
+        var previous = new { nation.Name, nation.IsoCode, nation.CurrencyCode };
+
+        nation.Name = name;
+        nation.IsoCode = NormalizeCode(dto.IsoCode);
+        nation.CurrencyCode = NormalizeCode(dto.CurrencyCode);
+        nation.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
+        nation.UpdatedAt = DateTime.UtcNow;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _audit.Log(
+            nameof(Nation),
+            "UPDATE",
+            nation.Id.ToString(),
+            user.GetAccountId(),
+            new { nation.Name, nation.IsoCode, nation.CurrencyCode, nation.Active },
+            previous);
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var areaCount = await _db.WorkAreas
+            .CountAsync(area => area.Active && area.NationId == nation.Id, ct);
+
+        return ServiceResult<NationListItemDto>.Ok(ToNationListItemDto(nation, areaCount));
+    }
+
+    /// <summary>Borrado lógico del país; se rechaza si todavía tiene áreas activas.</summary>
+    public async Task<ServiceResult<bool>> DeactivateNationAsync(
+        int nationId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        if (!scope.IsGlobal)
+        {
+            return ServiceResult<bool>.Fail(
+                403, "Fuera de alcance", "Solo los roles globales pueden desactivar países.");
+        }
+
+        var nation = await _db.Nations
+            .FirstOrDefaultAsync(item => item.Id == nationId && item.Active, ct);
+        if (nation is null)
+        {
+            return ServiceResult<bool>.Fail(404, "País no encontrado", "No existe un país activo con ese id.");
+        }
+
+        // Regla de negocio: un área activa necesita un país activo.
+        var activeAreas = await _db.WorkAreas
+            .CountAsync(area => area.Active && area.NationId == nationId, ct);
+        if (activeAreas > 0)
+        {
+            return ServiceResult<bool>.Fail(
+                409, "País con áreas activas",
+                $"El país tiene {activeAreas} área(s) activa(s); muévelas a otro país o desactívalas antes de borrarlo.");
+        }
+
+        nation.Active = false;
+        nation.UpdatedAt = DateTime.UtcNow;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _audit.Log(nameof(Nation), "DELETE", nation.Id.ToString(), user.GetAccountId(),
+            new { nation.Name, nation.Active });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<bool>.Ok(true, 204);
+    }
+
+    // ------------------------------------------------------------------
     // Áreas de trabajo
     // ------------------------------------------------------------------
 
@@ -67,6 +241,8 @@ public sealed class AdminService
             {
                 area.Id,
                 area.Name,
+                area.NationId,
+                NationName = area.Nation.Name,
                 area.Description,
                 area.Active,
                 area.RegistrationDate,
@@ -98,6 +274,8 @@ public sealed class AdminService
         {
             Id = row.Id,
             Name = row.Name,
+            NationId = row.NationId,
+            NationName = row.NationName,
             Description = row.Description,
             StoreCount = row.StoreCount,
             ManagerName = managerByArea.GetValueOrDefault(row.Id),
@@ -124,10 +302,40 @@ public sealed class AdminService
                 409, "Área duplicada", "Ya existe un área activa con ese nombre.");
         }
 
+        // Un área siempre pertenece a un país: si el DTO no lo indica se usa el
+        // único país activo y, si hay varios, hay que elegir uno.
+        Nation? nation;
+        if (dto.NationId.HasValue)
+        {
+            nation = await _db.Nations
+                .FirstOrDefaultAsync(item => item.Id == dto.NationId.Value && item.Active, ct);
+            if (nation is null)
+            {
+                return ServiceResult<AreaListItemDto>.Fail(
+                    404, "País no encontrado", "El país indicado no existe o está inactivo.");
+            }
+        }
+        else
+        {
+            var activeNations = await _db.Nations
+                .Where(item => item.Active)
+                .Take(2)
+                .ToListAsync(ct);
+            if (activeNations.Count != 1)
+            {
+                return ServiceResult<AreaListItemDto>.Fail(
+                    400, "País requerido",
+                    "Indica el país del área: no hay un único país activo en el sistema.");
+            }
+
+            nation = activeNations[0];
+        }
+
         var now = DateTime.UtcNow;
         var area = new WorkArea
         {
             Name = name,
+            NationId = nation.Id,
             Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim(),
             RegistrationDate = now,
             Active = true
@@ -144,7 +352,7 @@ public sealed class AdminService
             "INSERT",
             area.Id.ToString(),
             user.GetAccountId(),
-            new { area.Name, area.Description, area.Active });
+            new { area.Name, area.NationId, area.Description, area.Active });
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -153,6 +361,8 @@ public sealed class AdminService
         {
             Id = area.Id,
             Name = area.Name,
+            NationId = area.NationId,
+            NationName = nation.Name,
             Description = area.Description,
             StoreCount = 0,
             ManagerName = null,
@@ -173,6 +383,7 @@ public sealed class AdminService
         }
 
         var area = await _db.WorkAreas
+            .Include(item => item.Nation)
             .FirstOrDefaultAsync(item => item.Id == areaId && item.Active, ct);
         if (area is null)
         {
@@ -190,7 +401,24 @@ public sealed class AdminService
                 409, "Área duplicada", "Ya existe otra área activa con ese nombre.");
         }
 
+        // Cambio de país: solo se aplica cuando el DTO lo pide y el país está activo.
+        var nation = area.Nation;
+        if (dto.NationId.HasValue && dto.NationId.Value != area.NationId)
+        {
+            var newNation = await _db.Nations
+                .FirstOrDefaultAsync(item => item.Id == dto.NationId.Value && item.Active, ct);
+            if (newNation is null)
+            {
+                return ServiceResult<AreaListItemDto>.Fail(
+                    404, "País no encontrado", "El país indicado no existe o está inactivo.");
+            }
+
+            nation = newNation;
+            area.NationId = newNation.Id;
+        }
+
         var previousName = area.Name;
+        var previousNationId = nation.Id;
 
         area.Name = name;
         area.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
@@ -203,8 +431,8 @@ public sealed class AdminService
             "UPDATE",
             area.Id.ToString(),
             user.GetAccountId(),
-            new { area.Name, area.Description, area.Active },
-            new { Name = previousName });
+            new { area.Name, area.NationId, area.Description, area.Active },
+            new { Name = previousName, NationId = previousNationId });
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -215,6 +443,8 @@ public sealed class AdminService
         {
             Id = area.Id,
             Name = area.Name,
+            NationId = area.NationId,
+            NationName = nation.Name,
             Description = area.Description,
             StoreCount = storeCount,
             ManagerName = null,
@@ -865,6 +1095,23 @@ public sealed class AdminService
 
         return ServiceResult<AccountUnlockDto>.Ok(ToAccountUnlockDto(account));
     }
+
+    /// <summary>Código de 3 letras en mayúsculas; null cuando llega vacío.</summary>
+    private static string? NormalizeCode(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+
+    /// <summary>Proyección de país usada por el alta y la edición.</summary>
+    private static NationListItemDto ToNationListItemDto(Nation nation, int areaCount) => new()
+    {
+        Id = nation.Id,
+        Name = nation.Name,
+        IsoCode = nation.IsoCode,
+        CurrencyCode = nation.CurrencyCode,
+        Description = nation.Description,
+        AreaCount = areaCount,
+        Active = nation.Active,
+        RegistrationDate = nation.RegistrationDate
+    };
 
     private static AccountUnlockDto ToAccountUnlockDto(Account account) => new()
     {

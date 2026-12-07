@@ -33,6 +33,7 @@ import {
   createArea,
   deactivateArea,
   listAreas,
+  listNations,
   updateArea,
   type AreaListItem,
 } from '../../../services/adminService';
@@ -46,6 +47,7 @@ import './areas.css';
 interface AreaDraft {
   id: number | null;
   name: string;
+  nationId: number | null;
   description: string;
 }
 
@@ -53,7 +55,7 @@ interface AreaDraft {
 const STATUS_OPTIONS = ['Todas', 'Activas', 'Inactivas'];
 
 // Área vacía que precarga el formulario de alta.
-const emptyArea: AreaDraft = { id: null, name: '', description: '' };
+const emptyArea: AreaDraft = { id: null, name: '', nationId: null, description: '' };
 
 // El backend devuelve las fechas en ISO; la tabla solo muestra el día.
 const formatDate = (value: string) => (value ? value.slice(0, 10) : '—');
@@ -67,6 +69,8 @@ function Areas() {
   useLayoutNavItems(navSections);
 
   const [rows, setRows] = useState<AreaListItem[]>([]);
+  // opciones del selector de país del formulario
+  const [nations, setNations] = useState<{ value: string; label: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -75,12 +79,16 @@ function Areas() {
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
   const [draft, setDraft] = useState<AreaDraft>(emptyArea);
 
-  // Trae las áreas activas desde GET /api/admin/areas.
+  // Trae las áreas activas desde GET /api/admin/areas y los países del formulario.
   const loadAreas = useCallback(async () => {
     try {
       setError(null);
-      const page = await listAreas({ page: 1, pageSize: 100 });
+      const [page, nationRows] = await Promise.all([
+        listAreas({ page: 1, pageSize: 100 }),
+        listNations().catch(() => []),
+      ]);
       setRows(page.items);
+      setNations(nationRows.map((nation) => ({ value: String(nation.id), label: nation.name })));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar las áreas.');
     } finally {
@@ -123,6 +131,7 @@ function Areas() {
     setDraft({
       id: row.id,
       name: row.name,
+      nationId: row.nationId,
       description: row.description ?? '',
     });
     openForm();
@@ -137,6 +146,7 @@ function Areas() {
     try {
       const payload = {
         name: draft.name.trim(),
+        nationId: draft.nationId,
         description: draft.description.trim() || null,
       };
 
@@ -252,6 +262,7 @@ function Areas() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Área</Table.Th>
+                <Table.Th>País</Table.Th>
                 <Table.Th>Jefe de área</Table.Th>
                 <Table.Th>Tiendas</Table.Th>
                 <Table.Th>Registro</Table.Th>
@@ -270,6 +281,7 @@ function Areas() {
                       {row.description || 'Sin descripción'}
                     </Text>
                   </Table.Td>
+                  <Table.Td>{row.nationName}</Table.Td>
                   <Table.Td>{row.managerName || '—'}</Table.Td>
                   <Table.Td>{row.storeCount}</Table.Td>
                   <Table.Td>{formatDate(row.registrationDate)}</Table.Td>
@@ -302,7 +314,7 @@ function Areas() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={6}>
+                  <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay áreas con esos filtros.
                     </Text>
@@ -329,6 +341,20 @@ function Areas() {
             onChange={(event) =>
               setDraft((current) => ({ ...current, name: event.currentTarget.value }))
             }
+          />
+          <Select
+            label="País"
+            placeholder="Selecciona el país del área"
+            data={nations}
+            value={draft.nationId === null ? null : String(draft.nationId)}
+            onChange={(value) =>
+              setDraft((current) => ({
+                ...current,
+                nationId: value === null ? null : Number(value),
+              }))
+            }
+            searchable
+            allowDeselect={false}
           />
           <Textarea
             label="Descripción"

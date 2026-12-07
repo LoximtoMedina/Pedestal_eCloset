@@ -1,6 +1,6 @@
-// Servicio de administración: áreas de trabajo, tiendas, roles/permisos y
-// acciones sobre cuentas. Los tipos reflejan los DTO del backend
-// (backend/Features/Admin/AdminDtos.cs).
+// Servicio de administración: países, áreas de trabajo, tiendas,
+// roles/permisos y acciones sobre cuentas. Los tipos reflejan los DTO del
+// backend (backend/Features/Admin/AdminDtos.cs).
 import {
   apiDelete,
   apiGet,
@@ -17,6 +17,8 @@ import {
 export interface AreaListItem {
   id: number;
   name: string;
+  nationId: number;
+  nationName: string;
   description: string | null;
   storeCount: number;
   managerName: string | null;
@@ -27,6 +29,8 @@ export interface AreaListItem {
 // Datos para crear o editar un área (AreaUpsertDto).
 export interface AreaUpsertPayload {
   name: string;
+  // País del área: con un solo país activo el backend lo resuelve solo.
+  nationId: number | null;
   description: string | null;
 }
 
@@ -174,4 +178,44 @@ export interface AccountUnlockResult {
 // Desbloquea una cuenta bloqueada por intentos fallidos (jefe de tienda o superior).
 export function unlockAccount(accountId: number) {
   return apiPost<AccountUnlockResult>(`/api/admin/accounts/${accountId}/unlock`);
+}
+
+/* ---------------------------- Países ------------------------------------ */
+
+// Fila del listado de países (NationListItemDto).
+export interface NationListItem {
+  id: number;
+  name: string;
+  isoCode: string | null;
+  currencyCode: string | null;
+  description: string | null;
+  areaCount: number;
+  active: boolean;
+  registrationDate: string;
+}
+
+// Datos para crear o editar un país (NationUpsertDto).
+export interface NationUpsertPayload {
+  name: string;
+  isoCode: string | null;
+  currencyCode: string | null;
+  description: string | null;
+}
+
+// Lista de países activos (GET /api/admin/nations).
+export function listNations() {
+  return apiGet<NationListItem[]>('/api/admin/nations');
+}
+
+export function createNation(payload: NationUpsertPayload) {
+  return apiPost<NationListItem>('/api/admin/nations', payload);
+}
+
+export function updateNation(id: number, payload: NationUpsertPayload) {
+  return apiPut<NationListItem>(`/api/admin/nations/${id}`, payload);
+}
+
+// Borrado lógico: el backend responde 409 si el país todavía tiene áreas activas.
+export function deactivateNation(id: number) {
+  return apiDelete(`/api/admin/nations/${id}`);
 }
