@@ -23,6 +23,8 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import {
   IconAlertCircle,
+  IconLogin2,
+  IconLogout,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -37,6 +39,7 @@ import {
   hireEmployee,
   listEmployees,
   listPositions,
+  registerAttendance,
   terminateEmployee,
   updateEmployee,
   type EmployeeListItem,
@@ -122,6 +125,12 @@ const toNumber = (value: string | number) =>
 // El backend devuelve las fechas en ISO; la tabla solo muestra el día.
 const formatDate = (value: string | null) => (value ? value.slice(0, 10) : '—');
 
+// Las horas se guardan en UTC y se muestran en la hora local.
+const formatTime = (value: string | null) =>
+  value
+    ? new Date(value).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' })
+    : '—';
+
 /* ==========================================================================
    3. COMPONENTE PRINCIPAL
    ========================================================================== */
@@ -147,6 +156,7 @@ function Employees() {
   const [editDraft, setEditDraft] = useState<EditDraft>(emptyEdit);
   const [terminateTarget, setTerminateTarget] = useState<EmployeeListItem | null>(null);
   const [terminateReason, setTerminateReason] = useState('');
+  const [savingAttendanceId, setSavingAttendanceId] = useState<number | null>(null);
 
   // Trae la plantilla y los catálogos que necesita el formulario.
   const loadData = useCallback(async () => {
@@ -343,6 +353,30 @@ function Employees() {
     }
   };
 
+  // Marca la llegada o la salida del día desde la misma tabla.
+  const handleRegister = async (row: EmployeeListItem, kind: 'IN' | 'OUT') => {
+    if (savingAttendanceId !== null) return;
+
+    setSavingAttendanceId(row.id);
+    setError(null);
+    try {
+      await registerAttendance({
+        employeeId: row.id,
+        storeId: row.storeId ?? undefined,
+        kind,
+      });
+      await loadData();
+    } catch (attendanceError) {
+      setError(
+        attendanceError instanceof Error
+          ? attendanceError.message
+          : 'No se pudo marcar la asistencia.'
+      );
+    } finally {
+      setSavingAttendanceId(null);
+    }
+  };
+
   if (loading) {
     return <PageSkeleton variant="list" />;
   }
@@ -437,6 +471,8 @@ function Employees() {
                 <Table.Th>Empleado</Table.Th>
                 <Table.Th>Cargo</Table.Th>
                 <Table.Th>Tienda / Área</Table.Th>
+                <Table.Th>Llegada</Table.Th>
+                <Table.Th>Salida</Table.Th>
                 <Table.Th>Ingreso</Table.Th>
                 <Table.Th>Salario</Table.Th>
                 <Table.Th>Estado</Table.Th>
@@ -456,6 +492,8 @@ function Employees() {
                   </Table.Td>
                   <Table.Td>{row.positionName ?? '—'}</Table.Td>
                   <Table.Td>{row.storeName ?? row.areaName ?? '—'}</Table.Td>
+                  <Table.Td>{formatTime(row.checkIn)}</Table.Td>
+                  <Table.Td>{formatTime(row.checkOut)}</Table.Td>
                   <Table.Td>{formatDate(row.hireDate)}</Table.Td>
                   <Table.Td>{formatMoney(row.salary)}</Table.Td>
                   <Table.Td>
@@ -465,6 +503,28 @@ function Employees() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
+                      <ActionIcon
+                        variant="subtle"
+                        color="teal"
+                        aria-label={`Marcar llegada de ${row.fullName}`}
+                        title="Marcar llegada"
+                        disabled={!row.active || row.checkIn !== null}
+                        loading={savingAttendanceId === row.id}
+                        onClick={() => void handleRegister(row, 'IN')}
+                      >
+                        <IconLogin2 size={16} />
+                      </ActionIcon>
+                      <ActionIcon
+                        variant="subtle"
+                        color="blue"
+                        aria-label={`Marcar salida de ${row.fullName}`}
+                        title="Marcar salida"
+                        disabled={!row.active || row.checkIn === null || row.checkOut !== null}
+                        loading={savingAttendanceId === row.id}
+                        onClick={() => void handleRegister(row, 'OUT')}
+                      >
+                        <IconLogout size={16} />
+                      </ActionIcon>
                       <ActionIcon
                         variant="subtle"
                         color="gray"
@@ -488,7 +548,7 @@ function Employees() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={7}>
+                  <Table.Td colSpan={9}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay empleados con esos filtros.
                     </Text>

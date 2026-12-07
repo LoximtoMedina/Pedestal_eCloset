@@ -486,9 +486,24 @@ public sealed class HrService
             .GroupBy(assignment => assignment.EmployeeId)
             .ToDictionary(group => group.Key, group => group.First());
 
+        // Marcajes de hoy para la página: llegada y salida del día.
+        var workDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var marks = await _db.Attendances.AsNoTracking()
+            .Where(attendance =>
+                attendance.Active &&
+                attendance.WorkDate == workDate &&
+                employeeIds.Contains(attendance.EmployeeId))
+            .Select(attendance => new { attendance.EmployeeId, attendance.CheckIn, attendance.CheckOut })
+            .ToListAsync(ct);
+
+        var markByEmployee = marks
+            .GroupBy(mark => mark.EmployeeId)
+            .ToDictionary(group => group.Key, group => group.First());
+
         var items = pageRows.Select(row =>
         {
             assignmentByEmployee.TryGetValue(row.Id, out var assignment);
+            markByEmployee.TryGetValue(row.Id, out var mark);
 
             return new EmployeeListItemDto
             {
@@ -505,7 +520,9 @@ public sealed class HrService
                 AreaName = assignment?.AreaName,
                 Salary = assignment?.Salary ?? row.Salary,
                 HireDate = row.HireDate,
-                Active = row.Active
+                Active = row.Active,
+                CheckIn = mark?.CheckIn,
+                CheckOut = mark?.CheckOut
             };
         }).ToList();
 

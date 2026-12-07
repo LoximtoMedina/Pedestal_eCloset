@@ -73,6 +73,9 @@ export interface EmployeeListItem {
   salary: number;
   hireDate: string;
   active: boolean;
+  // Marcajes de hoy (null si aún no marcó).
+  checkIn: string | null;
+  checkOut: string | null;
 }
 
 // Detalle del empleado con su historial de asignaciones.

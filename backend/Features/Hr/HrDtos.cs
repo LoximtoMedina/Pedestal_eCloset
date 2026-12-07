@@ -59,6 +59,12 @@ public sealed class EmployeeListItemDto
     public decimal Salary { get; set; }
     public DateOnly HireDate { get; set; }
     public bool Active { get; set; }
+
+    /// <summary>Hora de llegada marcada hoy; null si aún no marcó.</summary>
+    public DateTime? CheckIn { get; set; }
+
+    /// <summary>Hora de salida marcada hoy; null si aún no marcó o no ha salido.</summary>
+    public DateTime? CheckOut { get; set; }
 }
 
 /// <summary>Detalle del empleado con su historial de asignaciones.</summary>
