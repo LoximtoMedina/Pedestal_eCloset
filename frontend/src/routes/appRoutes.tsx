@@ -58,6 +58,7 @@ import POS from '../pages/pos/posTerminal';
 import Racks from '../pages/inventory/racks/racks';
 import Stock from '../pages/inventory/stock/stock';
 import StockMovements from '../pages/inventory/stockMovements/stockMovements';
+import Transfers from '../pages/inventory/transfers/transfers';
 
 // Ruta de Promotions
 import Coupons from '../pages/promotions/coupons/coupons';
@@ -250,6 +251,7 @@ function AppRoutes() {
             <Route path="/inventory/racks" element={<Racks />} />
             <Route path="/inventory/stock" element={<Stock />} />
             <Route path="/inventory/stock-movement" element={<StockMovements />} />
+            <Route path="/inventory/transfers" element={<Transfers />} />
           </Route>
 
           {/* Promotions */}

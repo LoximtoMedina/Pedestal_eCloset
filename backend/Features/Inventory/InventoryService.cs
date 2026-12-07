@@ -695,6 +695,78 @@ public sealed class InventoryService
     }
 
     /// <summary>
+    /// Tablero de traspasos de una tienda: lo que la tienda pidió a otras tiendas
+    /// (Outgoing) y lo que otras tiendas le pidieron (Incoming), con su estado.
+    /// </summary>
+    public async Task<ServiceResult<TransferBoardDto>> GetTransfersAsync(
+        int? storeId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolvedStoreId = scope.ResolveStoreId(storeId);
+
+        if (resolvedStoreId is null)
+        {
+            return ServiceResult<TransferBoardDto>.Fail(
+                403, "Fuera de alcance", "Indica la tienda o usa un token con tienda asignada.");
+        }
+
+        if (!await CanUseStoreAsync(scope, resolvedStoreId.Value, ct))
+        {
+            return ServiceResult<TransferBoardDto>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var storeName = await _db.Stores.AsNoTracking()
+            .Where(store => store.Id == resolvedStoreId.Value)
+            .Select(store => store.Name)
+            .FirstOrDefaultAsync(ct) ?? string.Empty;
+
+        // Solicitudes en las que la tienda participa como origen o como destino.
+        var requests = await _db.StockTransferRequests.AsNoTracking()
+            .Where(request =>
+                request.Active &&
+                (request.FromStoreId == resolvedStoreId.Value || request.ToStoreId == resolvedStoreId.Value))
+            .OrderByDescending(request => request.RequestedAt)
+            .Select(request => new TransferListItemDto
+            {
+                Id = request.Id,
+                RequestNumber = request.RequestNumber,
+                ClotheVariantId = request.ClotheVariantId,
+                Sku = request.ClotheVariant.Sku,
+                ClotheName = request.ClotheVariant.Clothe.Name,
+                SizeName = request.ClotheVariant.Size.Name,
+                ColorName = request.ClotheVariant.Color.Name,
+                Quantity = request.Quantity,
+                FromStoreId = request.FromStoreId,
+                FromStoreName = request.FromStore.Name,
+                ToStoreId = request.ToStoreId,
+                ToStoreName = request.ToStore.Name,
+                Status = request.Status,
+                RequestNote = request.RequestNote,
+                ResponseNote = request.ResponseNote,
+                RequestedAt = request.RequestedAt,
+                RespondedAt = request.RespondedAt
+            })
+            .ToListAsync(ct);
+
+        // La tienda pide cuando es el destino; atiende cuando es el origen.
+        var outgoing = requests
+            .Where(row => row.ToStoreId == resolvedStoreId.Value)
+            .ToList();
+        var incoming = requests
+            .Where(row => row.FromStoreId == resolvedStoreId.Value)
+            .ToList();
+
+        return ServiceResult<TransferBoardDto>.Ok(new TransferBoardDto
+        {
+            StoreId = resolvedStoreId.Value,
+            StoreName = storeName,
+            Outgoing = outgoing,
+            Incoming = incoming
+        });
+    }
+
+    /// <summary>
     /// Aprueba (mueve el stock y deja el movimiento TRANSFER) o rechaza una
     /// solicitud pendiente (usp_RespondStockTransfer).
     /// </summary>

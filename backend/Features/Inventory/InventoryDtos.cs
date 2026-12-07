@@ -195,3 +195,34 @@ public sealed class TransferResultDto
     public string Status { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
 }
+
+/// <summary>Fila del tablero de traspasos de una tienda.</summary>
+public sealed class TransferListItemDto
+{
+    public int Id { get; set; }
+    public string RequestNumber { get; set; } = string.Empty;
+    public int ClotheVariantId { get; set; }
+    public string Sku { get; set; } = string.Empty;
+    public string ClotheName { get; set; } = string.Empty;
+    public string SizeName { get; set; } = string.Empty;
+    public string ColorName { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public int FromStoreId { get; set; }
+    public string FromStoreName { get; set; } = string.Empty;
+    public int ToStoreId { get; set; }
+    public string ToStoreName { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string? RequestNote { get; set; }
+    public string? ResponseNote { get; set; }
+    public DateTime RequestedAt { get; set; }
+    public DateTime? RespondedAt { get; set; }
+}
+
+/// <summary>Solicitudes que la tienda pidió y las que otras tiendas le pidieron.</summary>
+public sealed class TransferBoardDto
+{
+    public int StoreId { get; set; }
+    public string StoreName { get; set; } = string.Empty;
+    public List<TransferListItemDto> Outgoing { get; set; } = [];
+    public List<TransferListItemDto> Incoming { get; set; } = [];
+}

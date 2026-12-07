@@ -22,6 +22,20 @@ public sealed class TransfersController : ControllerBase
         _inventoryService = inventoryService;
     }
 
+    /// <summary>
+    /// Tablero de la tienda: solicitudes que hizo a otras tiendas y solicitudes
+    /// que otras tiendas le hicieron, pendientes y resueltas.
+    /// </summary>
+    [HttpGet]
+    [Authorize(Policy = PermissionCodes.InventoryRead)]
+    [ProducesResponseType(typeof(TransferBoardDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetBoard([FromQuery] int? storeId, CancellationToken ct)
+    {
+        var result = await _inventoryService.GetTransfersAsync(storeId, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Crea la solicitud de traspaso, que queda pendiente de aprobación.</summary>
     [HttpPost]
     [Authorize(Policy = PermissionCodes.InventoryCreate)]

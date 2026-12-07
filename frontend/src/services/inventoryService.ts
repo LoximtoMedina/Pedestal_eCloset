@@ -1,5 +1,5 @@
-// Servicio de inventario: estanterías, cubículos, stock por variante y
-// movimientos. Los tipos reflejan los DTO del backend
+// Servicio de inventario: estanterías, cubículos, stock por variante,
+// movimientos y traspasos entre tiendas. Los tipos reflejan los DTO del backend
 // (backend/Features/Inventory/InventoryDtos.cs).
 import {
   apiDelete,
@@ -200,4 +200,65 @@ export function listMovements(query: MovementQuery = {}) {
 
 export function createMovement(payload: CreateMovementPayload) {
   return apiPost<StockMovementItem>('/api/inventory/movements', payload);
+}
+
+/* --------------------------- Traspasos ---------------------------------- */
+
+// Fila del tablero de traspasos (TransferListItemDto).
+export interface TransferListItem {
+  id: number;
+  requestNumber: string;
+  clotheVariantId: number;
+  sku: string;
+  clotheName: string;
+  sizeName: string;
+  colorName: string;
+  quantity: number;
+  fromStoreId: number;
+  fromStoreName: string;
+  toStoreId: number;
+  toStoreName: string;
+  status: string;
+  requestNote: string | null;
+  responseNote: string | null;
+  requestedAt: string;
+  respondedAt: string | null;
+}
+
+// Solicitudes que la tienda pidió y las que otras tiendas le pidieron.
+export interface TransferBoard {
+  storeId: number;
+  storeName: string;
+  outgoing: TransferListItem[];
+  incoming: TransferListItem[];
+}
+
+// Resultado de crear o responder un traspaso (TransferResultDto).
+export interface TransferResult {
+  requestId: number;
+  status: string;
+  message: string;
+}
+
+// Datos de la solicitud: la tienda de origen es la que entrega.
+export interface RequestTransferPayload {
+  clotheVariantId: number;
+  fromStoreId: number;
+  toStoreId: number;
+  quantity: number;
+  note: string | null;
+}
+
+// Tablero de traspasos de la tienda (sin storeId usa la del token).
+export function listTransfers(storeId?: number) {
+  return apiGet<TransferBoard>(`/api/inventory/transfers${buildQuery({ storeId })}`);
+}
+
+export function requestTransfer(payload: RequestTransferPayload) {
+  return apiPost<TransferResult>('/api/inventory/transfers', payload);
+}
+
+// La tienda de origen aprueba (mueve el stock) o rechaza con un motivo.
+export function respondTransfer(id: number, payload: { accept: boolean; note: string | null }) {
+  return apiPost<TransferResult>(`/api/inventory/transfers/${id}/respond`, payload);
 }

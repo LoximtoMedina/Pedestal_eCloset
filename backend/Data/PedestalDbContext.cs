@@ -168,6 +168,8 @@ public partial class PedestalDbContext : DbContext
 
     public virtual DbSet<Attendance> Attendances { get; set; }
 
+    public virtual DbSet<StockTransferRequest> StockTransferRequests { get; set; }
+
     public virtual DbSet<Nation> Nations { get; set; }
 
     public virtual DbSet<WorkArea> WorkAreas { get; set; }
@@ -1670,6 +1672,41 @@ public partial class PedestalDbContext : DbContext
                 .HasForeignKey(d => d.StoreId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Attendance_Store");
+        });
+
+        modelBuilder.Entity<StockTransferRequest>(entity =>
+        {
+            entity.ToTable("StockTransferRequest");
+
+            entity.HasIndex(e => e.RequestNumber, "UQ_StockTransferRequest_Number").IsUnique();
+
+            entity.Property(e => e.Active).HasDefaultValue(true, "DF_StockTransferRequest_Active");
+            entity.Property(e => e.ClotheVariantId).HasColumnName("ClotheVariant_Id");
+            entity.Property(e => e.FromStoreId).HasColumnName("FromStore_Id");
+            entity.Property(e => e.RegistrationDate).HasDefaultValueSql("(sysutcdatetime())", "DF_StockTransferRequest_RegistrationDate");
+            entity.Property(e => e.RequestNote).HasMaxLength(200);
+            entity.Property(e => e.RequestNumber).HasMaxLength(30);
+            entity.Property(e => e.RequestedAt).HasDefaultValueSql("(sysutcdatetime())", "DF_StockTransferRequest_RequestedAt");
+            entity.Property(e => e.RequestedByEmployeeId).HasColumnName("RequestedByEmployee_Id");
+            entity.Property(e => e.RespondedByEmployeeId).HasColumnName("RespondedByEmployee_Id");
+            entity.Property(e => e.ResponseNote).HasMaxLength(200);
+            entity.Property(e => e.Status).HasMaxLength(10).HasDefaultValue("PENDING", "DF_StockTransferRequest_Status");
+            entity.Property(e => e.ToStoreId).HasColumnName("ToStore_Id");
+
+            entity.HasOne(d => d.ClotheVariant).WithMany()
+                .HasForeignKey(d => d.ClotheVariantId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_StockTransferRequest_Variant");
+
+            entity.HasOne(d => d.FromStore).WithMany()
+                .HasForeignKey(d => d.FromStoreId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_StockTransferRequest_FromStore");
+
+            entity.HasOne(d => d.ToStore).WithMany()
+                .HasForeignKey(d => d.ToStoreId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_StockTransferRequest_ToStore");
         });
 
         modelBuilder.Entity<Nation>(entity =>

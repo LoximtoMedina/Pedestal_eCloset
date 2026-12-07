@@ -104,6 +104,7 @@ const allNavSections: DashboardNavSection[] = [
       { label: 'Estanterías', link: '/inventory/racks' },
       { label: 'Stock', link: '/inventory/stock' },
       { label: 'Movimientos', link: '/inventory/stock-movement' },
+      { label: 'Traspasos', link: '/inventory/transfers' },
     ],
   },
   {
