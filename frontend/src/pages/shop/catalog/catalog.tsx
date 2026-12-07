@@ -21,7 +21,13 @@ import { usePageLoading } from '../../../hooks/usePageLoading';
 // prendas por página: el backend pagina y aquí se acumulan al "cargar más"
 const PAGE_SIZE = 24;
 
-type SortOrder = "popular" | "newest" | "price-asc" | "price-desc";
+type SortOrder =
+  | "popular"
+  | "newest"
+  | "price-asc"
+  | "price-desc"
+  | "name-asc"
+  | "name-desc";
 
 // cortes redondos (5, 10, 25, 50, 100…) para que los tramos se lean como precios reales
 const PRICE_STEPS = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000];
@@ -119,6 +125,8 @@ function Catalog() {
 
   // filtros elegidos; null = sin filtrar (el backend acepta uno de cada uno)
   const [categoryId, setCategoryId] = useState<number | null>(null);
+  // marca elegida ("" = todas, el backend filtra por una a la vez)
+  const [brand, setBrand] = useState<string>("");
   const [sizeId, setSizeId] = useState<number | null>(null);
   const [colorId, setColorId] = useState<number | null>(null);
   // tramo de precio elegido (null = todos los precios)
@@ -175,6 +183,7 @@ function Catalog() {
 
     getCatalog({
       clotheTypeId: categoryId ?? undefined,
+      brand: brand || undefined,
       sizeId: sizeId ?? undefined,
       colorId: colorId ?? undefined,
       minPrice: selectedPriceBucket?.min,
@@ -199,7 +208,7 @@ function Catalog() {
     return () => {
       cancelled = true;
     };
-  }, [categoryId, sizeId, colorId, selectedPriceBucket, page, reloadToken]);
+  }, [categoryId, brand, sizeId, colorId, selectedPriceBucket, page, reloadToken]);
 
   // vuelve a la primera página y vacía la lista acumulada
   const resetList = () => {
@@ -212,6 +221,12 @@ function Catalog() {
 
   const selectCategory = (id: number | null) => {
     setCategoryId(id);
+    resetList();
+  };
+
+  // elegir una marca; la misma marca otra vez vuelve a "Todas"
+  const selectBrand = (value: string) => {
+    setBrand((current) => (current === value ? "" : value));
     resetList();
   };
 
@@ -237,6 +252,7 @@ function Catalog() {
   // deja todos los filtros como al principio
   const clearFilters = () => {
     setCategoryId(null);
+    setBrand("");
     setSizeId(null);
     setColorId(null);
     setPriceBucketKey(null);
@@ -261,6 +277,8 @@ function Catalog() {
     if (sortOrder === "price-asc") return [...products].sort((a, b) => a.price - b.price);
     if (sortOrder === "price-desc") return [...products].sort((a, b) => b.price - a.price);
     if (sortOrder === "newest") return [...products].sort((a, b) => b.id - a.id);
+    if (sortOrder === "name-asc") return [...products].sort((a, b) => a.name.localeCompare(b.name));
+    if (sortOrder === "name-desc") return [...products].sort((a, b) => b.name.localeCompare(a.name));
     return products;
   }, [items, sortOrder]);
 
@@ -358,6 +376,35 @@ function Catalog() {
               </ul>
             </FilterSection>
 
+            {/* marca (una a la vez, como en la API) */}
+            <FilterSection title="Marca">
+              <ul className="filter-list">
+                <li>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={brand === ""}
+                      onChange={() => selectBrand("")}
+                    />
+                    Todas
+                  </label>
+                </li>
+
+                {(filters?.brands ?? []).map((option) => (
+                  <li key={option}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={brand === option}
+                        onChange={() => selectBrand(option)}
+                      />
+                      {option}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </FilterSection>
+
             {/* talla (una a la vez, como en la API) */}
             <FilterSection title="Talla">
               <div className="sizes">
@@ -449,6 +496,8 @@ function Catalog() {
                     <option value="newest">Más nuevos</option>
                     <option value="price-asc">Precio: menor a mayor</option>
                     <option value="price-desc">Precio: mayor a menor</option>
+                    <option value="name-asc">Nombre: A a Z</option>
+                    <option value="name-desc">Nombre: Z a A</option>
                   </select>
                 </div>
 
