@@ -86,6 +86,7 @@ const allNavSections: DashboardNavSection[] = [
       { label: 'Áreas', link: '/admin/areas' },
       { label: 'Tiendas', link: '/admin/stores' },
       { label: 'Roles', link: '/admin/roles' },
+      { label: 'Tablas', link: '/admin/tables' },
     ],
   },
   {

@@ -150,6 +150,7 @@ builder.Services.AddScoped<ShopService>();
 builder.Services.AddScoped<AuthService>();
 // Descomentar conforme se creen sus clases:
 builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<TableManagerService>();
 builder.Services.AddScoped<DashboardsService>();
 // builder.Services.AddScoped<EclosetService>();
 builder.Services.AddScoped<HrService>();
