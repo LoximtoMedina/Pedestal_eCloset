@@ -81,6 +81,7 @@ const allNavSections: DashboardNavSection[] = [
     permission: 'security.read',
     links: [
       { label: 'Países', link: '/admin/nations' },
+      { label: 'Productos', link: '/admin/products' },
       { label: 'Áreas', link: '/admin/areas' },
       { label: 'Tiendas', link: '/admin/stores' },
       { label: 'Roles', link: '/admin/roles' },
