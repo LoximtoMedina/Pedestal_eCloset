@@ -141,6 +141,22 @@ export function listLowStock(storeId?: number) {
   return apiGet<LowStockItem[]>(`/api/inventory/stock/low${buildQuery({ storeId })}`);
 }
 
+// Faltante de la tienda con la recomendación de reposición (usp_StoreShortage).
+export interface ShortageItem {
+  clotheVariantId: number;
+  sku: string;
+  clotheName: string;
+  minStock: number;
+  quantity: number;
+  missing: number;
+  suppliersAvailable: number;
+  advice: string;
+}
+
+export function listShortage(storeId?: number) {
+  return apiGet<ShortageItem[]>(`/api/inventory/stock/shortage${buildQuery({ storeId })}`);
+}
+
 export function assignStock(payload: StockAssignPayload) {
   return apiPut<StockLocationItem>('/api/inventory/stock/assign', payload);
 }

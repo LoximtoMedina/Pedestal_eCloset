@@ -27,8 +27,10 @@ import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   assignStock,
   listRacks,
+  listShortage,
   listStock,
   type CubicleItem,
+  type ShortageItem,
   type StockItem,
 } from '../../../services/inventoryService';
 import './stock.css';
@@ -80,6 +82,7 @@ function Stock() {
   } = useStoreScope();
 
   const [rows, setRows] = useState<StockItem[]>([]);
+  const [shortages, setShortages] = useState<ShortageItem[]>([]);
   const [cubicles, setCubicles] = useState<
     { cubicle: CubicleItem; rackNumber: string }[]
   >([]);
@@ -101,11 +104,13 @@ function Stock() {
     }
     try {
       setError(null);
-      const [stockPage, racks] = await Promise.all([
+      const [stockPage, racks, shortageList] = await Promise.all([
         listStock({ page: 1, pageSize: 100, storeId: storeIdNumber }),
         listRacks(storeIdNumber),
+        listShortage(storeIdNumber),
       ]);
       setRows(stockPage.items);
+      setShortages(shortageList);
       setCubicles(
         racks.flatMap((rack) =>
           rack.cubicles
@@ -155,6 +160,7 @@ function Stock() {
   const totalAvailable = rows.reduce((sum, row) => sum + row.totalQuantity, 0);
   const lowStockCount = rows.filter((row) => getStockStatus(row) === 'Bajo').length;
   const soldOutCount = rows.filter((row) => row.totalQuantity === 0).length;
+  const uncoveredShortageCount = shortages.filter((row) => row.suppliersAvailable === 0).length;
 
   // Abre el ajuste de existencias para una variante concreta.
   const handleOpenAdjust = (row: StockItem) => {
@@ -382,6 +388,87 @@ function Stock() {
                   <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay variantes con esos filtros.
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </div>
+      </Paper>
+
+      {/* Productos que la tienda no tiene y si algún proveedor los cubre */}
+      <Paper p="md" radius="md" withBorder>
+        <Group justify="space-between" align="flex-start" mb="sm">
+          <div>
+            <Title order={5}>Productos faltantes</Title>
+            <Text size="sm" c="dimmed">
+              Variantes por debajo del mínimo de la tienda y si sus proveedores pueden surtirlas.
+            </Text>
+          </div>
+          <Badge variant="light" color={shortages.length > 0 ? 'orange' : 'teal'}>
+            {shortages.length} faltante{shortages.length === 1 ? '' : 's'}
+          </Badge>
+        </Group>
+
+        {uncoveredShortageCount > 0 && (
+          <Alert color="orange" icon={<IconAlertCircle size={16} />} mb="sm">
+            {uncoveredShortageCount === 1
+              ? '1 producto faltante no lo cubre ningún proveedor de la tienda.'
+              : `${uncoveredShortageCount} productos faltantes no los cubre ningún proveedor de la tienda.`}{' '}
+            Revisá los proveedores antes de reponer.
+          </Alert>
+        )}
+
+        <div className="stockTableWrap">
+          <Table striped highlightOnHover verticalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Producto</Table.Th>
+                <Table.Th>SKU</Table.Th>
+                <Table.Th>En tienda</Table.Th>
+                <Table.Th>Mínimo</Table.Th>
+                <Table.Th>Faltan</Table.Th>
+                <Table.Th>Proveedores</Table.Th>
+                <Table.Th>Aviso</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {shortages.map((row) => (
+                <Table.Tr key={row.clotheVariantId}>
+                  <Table.Td>
+                    <Text size="sm" fw={500}>
+                      {row.clotheName}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>{row.sku}</Table.Td>
+                  <Table.Td>{row.quantity}</Table.Td>
+                  <Table.Td>{row.minStock}</Table.Td>
+                  <Table.Td>
+                    <Text size="sm" fw={600} c="orange">
+                      {row.missing}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge
+                      variant="light"
+                      color={row.suppliersAvailable === 0 ? 'red' : 'teal'}
+                    >
+                      {row.suppliersAvailable}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>
+                    <Text size="xs" c={row.suppliersAvailable === 0 ? 'red' : 'dimmed'}>
+                      {row.advice}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {shortages.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={7}>
+                    <Text size="sm" c="dimmed" ta="center" py="md">
+                      La tienda no tiene productos faltantes.
                     </Text>
                   </Table.Td>
                 </Table.Tr>
