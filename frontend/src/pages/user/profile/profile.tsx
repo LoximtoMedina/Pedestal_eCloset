@@ -2,19 +2,19 @@
    1. DEPENDENCIAS DE LA PÁGINA DE PERFIL
    ========================================================================== */
 import { useEffect, useState, type ChangeEvent } from 'react';
-import { Link } from 'react-router';
 import {
   ActionIcon,
   Avatar,
   Badge,
   Button,
+  Checkbox,
   Group,
+  Modal,
   Paper,
   PasswordInput,
   Stack,
   Text,
   TextInput,
-  Textarea,
   Title,
 } from '@mantine/core';
 import { IconDeviceFloppy, IconLock, IconPlus, IconTrash } from '@tabler/icons-react';
@@ -47,9 +47,14 @@ interface ProfileForm {
   secondSurname: string;
   email: string;
   phone: string;
-  // la ciudad y la dirección viven en la dirección predeterminada, no en el perfil
+}
+
+// Borrador de una dirección en la ventana de alta o edición.
+interface AddressDraft {
+  id: number | null;
+  direction: string;
   city: string;
-  addressLine: string;
+  isDefault: boolean;
 }
 
 // Convierte el texto vacío en null, como espera el backend.
@@ -95,13 +100,12 @@ function Profile() {
     secondSurname: '',
     email: user?.email ?? '',
     phone: '',
-    city: '',
-    addressLine: '',
   });
-  // id de la dirección predeterminada, si el cliente ya tiene una
-  const [addressId, setAddressId] = useState<number | null>(null);
   // todas las direcciones del cliente (el modelo soporta más de una)
   const [addresses, setAddresses] = useState<AddressItem[]>([]);
+  // dirección en alta o edición (null = ventana cerrada)
+  const [addressDraft, setAddressDraft] = useState<AddressDraft | null>(null);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(emptyPasswordForm);
@@ -139,9 +143,6 @@ function Profile() {
       .then(([profile, addresses]) => {
         if (cancelled) return;
 
-        const defaultAddress =
-          addresses.find((address) => address.isDefault) ?? addresses[0] ?? null;
-
         setForm((current) => ({
           ...current,
           firstName: profile.firstName ?? '',
@@ -150,10 +151,7 @@ function Profile() {
           secondSurname: profile.secondSurname ?? '',
           email: profile.email ?? '',
           phone: profile.phone ?? '',
-          city: defaultAddress?.city ?? '',
-          addressLine: defaultAddress?.direction ?? '',
         }));
-        setAddressId(defaultAddress?.id ?? null);
         setAddresses(addresses);
       })
       .catch((caught: unknown) => {
@@ -169,20 +167,50 @@ function Profile() {
     };
   }, []);
 
-  // Carga una dirección existente en el formulario para editarla.
-  const handleSelectAddress = (address: AddressItem) => {
-    setAddressId(address.id);
-    setForm((current) => ({
-      ...current,
-      city: address.city ?? '',
-      addressLine: address.direction,
-    }));
+  // Abre la ventana para agregar una dirección nueva.
+  const handleNewAddress = () => {
+    setAddressDraft({ id: null, direction: '', city: '', isDefault: addresses.length === 0 });
   };
 
-  // Deja el formulario listo para guardar una dirección nueva.
-  const handleNewAddress = () => {
-    setAddressId(null);
-    setForm((current) => ({ ...current, city: '', addressLine: '' }));
+  // Abre la ventana con los datos de la dirección elegida.
+  const handleSelectAddress = (address: AddressItem) => {
+    setAddressDraft({
+      id: address.id,
+      direction: address.direction,
+      city: address.city ?? '',
+      isDefault: address.isDefault,
+    });
+  };
+
+  // Guarda la dirección nueva o la editada y refresca la lista.
+  const handleSaveAddress = async () => {
+    if (!addressDraft || isSavingAddress) return;
+
+    setIsSavingAddress(true);
+    setProfileError('');
+    try {
+      const payload = {
+        direction: addressDraft.direction.trim(),
+        city: orNull(addressDraft.city),
+        directionType: 'SHIPPING',
+        isDefault: addressDraft.isDefault,
+      };
+
+      if (addressDraft.id === null) {
+        await createAddress(payload);
+      } else {
+        await updateAddress(addressDraft.id, payload);
+      }
+
+      setAddressDraft(null);
+      setAddresses(await listAddresses());
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'No se pudo guardar la dirección.'
+      );
+    } finally {
+      setIsSavingAddress(false);
+    }
   };
 
   // Borra la dirección elegida y refresca la lista.
@@ -190,13 +218,7 @@ function Profile() {
     setProfileError('');
     try {
       await deleteAddress(address.id);
-      const remaining = await listAddresses();
-      setAddresses(remaining);
-
-      // si se borró la que estaba en el formulario, se limpia
-      if (addressId === address.id) {
-        handleNewAddress();
-      }
+      setAddresses(await listAddresses());
     } catch (error) {
       setProfileError(
         error instanceof Error ? error.message : 'No se pudo eliminar la dirección.'
@@ -221,23 +243,6 @@ function Profile() {
         email: orNull(form.email),
         phone: orNull(form.phone),
       });
-
-      // la ciudad y la dirección se guardan como dirección de envío
-      if (form.addressLine.trim()) {
-        const payload = {
-          direction: form.addressLine.trim(),
-          city: orNull(form.city),
-          directionType: 'SHIPPING',
-          isDefault: true,
-        };
-
-        if (addressId === null) {
-          const created = await createAddress(payload);
-          setAddressId(created.id);
-        } else {
-          await updateAddress(addressId, payload);
-        }
-      }
 
       setSavedMessage('Datos guardados.');
     } catch (error) {
@@ -316,9 +321,6 @@ function Profile() {
             </Group>
           </div>
         </Group>
-        <Button variant="default" component={Link} to="/shop/my-orders">
-          Ver mis pedidos
-        </Button>
       </header>
 
       <div className="profileGrid">
@@ -361,27 +363,11 @@ function Profile() {
               value={form.email}
               onChange={changeProfileField('email')}
             />
-            <Group grow>
-              <TextInput
-                label="Teléfono"
-                placeholder="555 123 4567"
-                value={form.phone}
-                onChange={changeProfileField('phone')}
-              />
-              <TextInput
-                label="Ciudad"
-                placeholder="Ej. Ciudad de México"
-                value={form.city}
-                onChange={changeProfileField('city')}
-              />
-            </Group>
-            <Textarea
-              label="Dirección de envío"
-              placeholder="Calle, número, colonia"
-              autosize
-              minRows={2}
-              value={form.addressLine}
-              onChange={changeProfileField('addressLine')}
+            <TextInput
+              label="Teléfono"
+              placeholder="555 123 4567"
+              value={form.phone}
+              onChange={changeProfileField('phone')}
             />
 
             {/* Direcciones guardadas: se pueden agregar, editar y borrar */}
@@ -505,40 +491,60 @@ function Profile() {
             </Stack>
           </Paper>
 
-          {/* Resumen de la cuenta */}
-          <Paper p="md" radius="md" withBorder>
-            <Title order={5} mb="sm">
-              Resumen de la cuenta
-            </Title>
-            <Stack gap={6}>
-              <Group justify="space-between">
-                <Text size="sm" c="dimmed">
-                  Cuenta
-                </Text>
-                <Text size="sm" fw={600}>
-                  #{user?.accountId ?? '—'}
-                </Text>
-              </Group>
-              <Group justify="space-between">
-                <Text size="sm" c="dimmed">
-                  Usuario
-                </Text>
-                <Text size="sm" fw={600}>
-                  {user?.username ?? '—'}
-                </Text>
-              </Group>
-              <Group justify="space-between">
-                <Text size="sm" c="dimmed">
-                  Permisos
-                </Text>
-                <Text size="sm" fw={600}>
-                  {user?.permissions?.length ?? 0}
-                </Text>
-              </Group>
-            </Stack>
-          </Paper>
         </Stack>
       </div>
+      {/* Ventana de alta y edición de direcciones */}
+      <Modal
+        opened={addressDraft !== null}
+        onClose={() => setAddressDraft(null)}
+        title={addressDraft?.id === null ? 'Nueva dirección' : 'Editar dirección'}
+        centered
+      >
+        <Stack gap="sm">
+          <TextInput
+            label="Dirección"
+            placeholder="Calle, número, colonia"
+            value={addressDraft?.direction ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setAddressDraft((current) =>
+                current ? { ...current, direction: value } : current
+              );
+            }}
+          />
+          <TextInput
+            label="Ciudad"
+            placeholder="Ej. Tegucigalpa"
+            value={addressDraft?.city ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setAddressDraft((current) => (current ? { ...current, city: value } : current));
+            }}
+          />
+          <Checkbox
+            label="Usar como dirección predeterminada"
+            checked={addressDraft?.isDefault ?? false}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setAddressDraft((current) =>
+                current ? { ...current, isDefault: checked } : current
+              );
+            }}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setAddressDraft(null)}>
+              Cancelar
+            </Button>
+            <Button
+              loading={isSavingAddress}
+              disabled={!addressDraft?.direction.trim()}
+              onClick={() => void handleSaveAddress()}
+            >
+              Guardar dirección
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </section>
   );
 }

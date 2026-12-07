@@ -1,13 +1,10 @@
-import { useState, type ReactNode } from "react";
+
 import { useNavigate } from "react-router";
 import {
   IconArrowRight,
-  IconChevronDown,
   IconChevronLeft,
-  IconGift,
   IconLock,
   IconMinus,
-  IconNote,
   IconPackage,
   IconPlus,
   IconShieldCheck,
@@ -116,40 +113,6 @@ function CartItemRow({
 }
 
 /* ===================================
-   SECCIÓN DESPLEGABLE
-   Se usa para el código promocional y la nota del pedido.
-=================================== */
-
-function ExtraSection({
-  icon,
-  title,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="extra">
-      <button
-        type="button"
-        className="extra__head"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {icon}
-        <span>{title}</span>
-        <IconChevronDown size={18} stroke={1.8} className="chevron" />
-      </button>
-
-      {open && <div className="extra__body">{children}</div>}
-    </div>
-  );
-}
-
-/* ===================================
    PÁGINA
 =================================== */
 
@@ -220,35 +183,7 @@ function Cart() {
               </div>
             )}
 
-            {/* código promocional y nota del pedido */}
-            <div className="cart-extras">
-              <ExtraSection
-                icon={<IconGift size={22} stroke={1.8} />}
-                title="¿Tienes un código promocional?"
-              >
-                <input
-                  id="promo-code"
-                  name="promo-code"
-                  type="text"
-                  placeholder="Escribe tu código"
-                  aria-label="Código promocional"
-                />
-                <button type="button">Aplicar</button>
-              </ExtraSection>
 
-              <ExtraSection
-                icon={<IconNote size={22} stroke={1.8} />}
-                title="Agregar una nota a tu pedido (opcional)"
-              >
-                <textarea
-                  id="order-note"
-                  name="order-note"
-                  rows={3}
-                  placeholder="Escribe una nota para tu pedido"
-                  aria-label="Nota para el pedido"
-                />
-              </ExtraSection>
-            </div>
           </div>
 
           {/* ---------- columna derecha: resumen y totales ---------- */}
@@ -301,10 +236,6 @@ function Cart() {
               ))}
             </div>
 
-            <div className="summary-brand">
-              MÁS QUE ROPA
-              <strong>PEDESTAL</strong>
-            </div>
           </aside>
         </section>
       </div>

@@ -48,9 +48,6 @@ import { usePageLoading } from '../../../hooks/usePageLoading';
    CONFIGURACIÓN
 =================================== */
 
-// pasos que se ven arriba a la derecha
-const CHECKOUT_STEPS = ["Información", "Envío", "Pago", "Confirmación"];
-
 // marcas y tipos que admiten las tablas del backend
 const CARD_BRANDS = ["VISA", "MASTERCARD", "AMEX"];
 const CARD_TYPES = ["CREDIT", "DEBIT"];
@@ -142,36 +139,6 @@ function CheckoutSection({
 
       <div className="checkout-section__body">{children}</div>
     </section>
-  );
-}
-
-/** Línea de pasos: los ya hechos llevan un check, el actual va resaltado. */
-function CheckoutSteps({ currentStep }: { currentStep: 1 | 2 | 3 | 4 }) {
-  return (
-    <ol className="checkout-steps" aria-label="Pasos de la compra">
-      {CHECKOUT_STEPS.map((name, index) => {
-        const stepNumber = index + 1;
-        const state =
-          stepNumber < currentStep
-            ? "done"
-            : stepNumber === currentStep
-              ? "current"
-              : "pending";
-
-        return (
-          <li
-            key={name}
-            className={`checkout-steps__item is-${state}`}
-            aria-current={state === "current" ? "step" : undefined}
-          >
-            <span className="checkout-steps__circle">
-              {state === "done" ? <IconCheck size={16} stroke={2} /> : stepNumber}
-            </span>
-            <span className="checkout-steps__label">{name}</span>
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 
@@ -678,7 +645,6 @@ function Checkout() {
             <p>Elige dónde recibes tu pedido y con qué tarjeta pagas.</p>
           </div>
 
-          <CheckoutSteps currentStep={1} />
         </div>
 
         {loadError && (
