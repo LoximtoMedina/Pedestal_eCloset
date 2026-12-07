@@ -81,7 +81,8 @@
 
 .checkout-layout {
     display: grid;
-    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
+    /* resumen a la izquierda y los pasos de envío a la derecha */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr);
     gap: 1.5rem;
     align-items: start;
 }

@@ -3,6 +3,7 @@
    ========================================================================== */
 import '@mantine/core/styles.css';
 import '@mantine/carousel/styles.css';
+import '@mantine/notifications/styles.css';
 import './App.css';
 import './styles/darkMode.css';
 
@@ -12,6 +13,7 @@ import './styles/darkMode.css';
    ========================================================================== */
 import { useEffect } from 'react';
 import { MantineProvider } from '@mantine/core';
+import { Notifications } from '@mantine/notifications';
 import { BrowserRouter, useLocation } from 'react-router';
 import { AuthProvider } from './context/authContext';
 import { CartProvider } from './context/CartContext';
@@ -56,6 +58,8 @@ function App() {
           <BrowserRouter>
             <ScrollToTop />
             <AppRoutes />
+            {/* avisos emergentes de toda la app */}
+            <Notifications position="top-right" />
             {/* acceso al manual de usuario desde cualquier pantalla */}
             <ManualLink />
           </BrowserRouter>

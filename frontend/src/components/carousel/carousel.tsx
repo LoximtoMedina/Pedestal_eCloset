@@ -81,7 +81,7 @@ function OfferSlide({ offer }: OfferSlideProps) {
           -{Math.round(offer.percentage)}%
         </Badge>
         <Text className="pedestalCarouselCategory" size="xs">
-          {offer.brand ?? offer.clotheType}
+          {offer.clotheType}
         </Text>
         <Title order={3} className="pedestalCarouselTitle">
           {offer.name}
@@ -101,7 +101,7 @@ function OfferSlide({ offer }: OfferSlideProps) {
         color="dark"
         className="pedestalCarouselBtn"
       >
-        Ver producto
+        Revisar producto
       </Button>
     </Paper>
   );

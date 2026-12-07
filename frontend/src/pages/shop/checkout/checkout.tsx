@@ -7,7 +7,8 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
+import { notifications } from "@mantine/notifications";
 import {
   IconArrowLeft,
   IconCheck,
@@ -442,6 +443,9 @@ function Checkout() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [cardId, setCardId] = useState<number | null>(null);
 
+  // redirección a Mi Usuario cuando falta dirección o método de pago
+  const navigate = useNavigate();
+
   // cupón elegido y cupón aplicado (el aplicado es el que viaja al backend)
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState("");
@@ -486,6 +490,25 @@ function Checkout() {
         setCards(nextCards);
         setCoupons(nextCoupons);
         setLoadError(null);
+
+        // sin dirección o sin método de pago el checkout no continúa: se avisa y se
+        // manda a Mi Usuario, que es donde se administran ambos
+        if (nextAddresses.length === 0) {
+          notifications.show({
+            color: "red",
+            message: "No tienes una dirección de envío. Agrégala en Mi Usuario.",
+          });
+          navigate("/user/profile");
+          return;
+        }
+
+        if (nextCards.length === 0) {
+          notifications.show({
+            color: "red",
+            message: "No tienes un método de pago. Agrégalo en Mi Usuario.",
+          });
+          navigate("/user/profile");
+        }
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
@@ -668,6 +691,9 @@ function Checkout() {
         )}
 
         <div className="checkout-layout">
+          {/* ---------- resumen (izquierda) ---------- */}
+          <OrderSummaryPanel items={items} preview={preview} calculating={calculating} />
+
           <div className="checkout-forms">
             {/* ---------- columna 1: dirección ---------- */}
             <div className="checkout-col">
@@ -827,6 +853,7 @@ function Checkout() {
                     <select
                       id="cupon"
                       value={couponInput}
+                      disabled={coupons.length === 0}
                       onChange={(event) => setCouponInput(event.target.value)}
                     >
                       <option value="">Sin cupón</option>
@@ -859,6 +886,7 @@ function Checkout() {
                   <button
                     type="button"
                     className="review-btn review-btn--primary"
+                    disabled={coupons.length === 0}
                     onClick={() => setCoupon(couponInput.trim().toUpperCase())}
                   >
                     Aplicar cupón
@@ -888,8 +916,6 @@ function Checkout() {
             </div>
           </div>
 
-          {/* ---------- columna 3: resumen ---------- */}
-          <OrderSummaryPanel items={items} preview={preview} calculating={calculating} />
         </div>
       </div>
     </main>

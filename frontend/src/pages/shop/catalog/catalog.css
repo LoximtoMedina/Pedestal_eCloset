@@ -41,8 +41,8 @@
     position: relative;
     display: flex;
     align-items: center;
-    /* la altura acompaña al ancho: el encuadre no cambia en ninguna pantalla */
-    aspect-ratio: 2.75 / 1;
+    /* el banner ocupa toda la altura de la ventana */
+    height: 100vh;
     min-height: 320px;
     overflow: hidden;
     background: #ebe7e1;
@@ -496,7 +496,6 @@
     }
 
     .catalog-hero {
-        aspect-ratio: auto;
         min-height: 260px;
     }
 
