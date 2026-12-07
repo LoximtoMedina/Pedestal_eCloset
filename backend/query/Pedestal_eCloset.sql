@@ -9,6 +9,11 @@
      4. Crear los roles (roles de SQL Server y permisos sobre las tablas)
      5. Insertar los datos si no existen
      6. Crear las vistas (con los permisos sobre las vistas)
+     7. Crear las funciones escalares
+     8. Crear los procedimientos almacenados
+
+   Funciones y procedimientos son los objetos que consume el aplicativo
+   (Pedestal.Api los invoca desde sus servicios).
 
    Estándar de nombres:
    - Tablas y campos en inglés, PascalCase; comentarios en español.
@@ -61,6 +66,13 @@ GO
 -- =============================
 USE Pedestal_eCloset;
 GO
+
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Tablas, índices y restricciones (DDL)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
 
 -- =============================
 -- 3. Crear las tablas si no existen
@@ -1347,6 +1359,13 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Outfit_User' AND obje
     CREATE INDEX IX_Outfit_User ON dbo.Outfit (User_Id);
 GO
 
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Roles de SQL Server y sus permisos
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
+
 -- =============================
 -- 4. Crear los roles
 -- =============================
@@ -1602,6 +1621,13 @@ FROM #Grants;
 EXEC sys.sp_executesql @sql;
 DROP TABLE #Grants;
 GO
+
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Datos de demostración (catálogos y transacciones)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
 
 -- =============================
 -- 5. Insertar los datos si no existen
@@ -1882,7 +1908,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Account)
 BEGIN
     SET IDENTITY_INSERT dbo.Account ON;
     INSERT INTO dbo.Account (Id, Person_Id, Username, PasswordHash, IsLocked, FailedAttempts, LastLoginDate) VALUES
-        (1,  1,  N'admin',            N'AQAAAAIAAYagAAAAEL1XQmE7rKjWgwVdvEui0BLHuNj1myu8n8YuJYLCGdauaEylkcjycS54MzPUCYClQQ==', 0, 0, '2026-12-01T08:00:00'),
+        (1,  1,  N'admin',            N'AQAAAAIAAYagAAAAEEFEdqAODkS2iBwC6HIijWPaSXTcDc5BZNGUSWYJth8q1IKhyEb0i9YQIZnDpV6URQ==', 0, 0, '2026-12-01T08:00:00'),
         (2,  2,  N'gerente.nacional', N'AQAAAAIAAYagAAAAEL1XQmE7rKjWgwVdvEui0BLHuNj1myu8n8YuJYLCGdauaEylkcjycS54MzPUCYClQQ==', 0, 0, '2026-12-02T08:10:00'),
         (3,  3,  N'gerente.centro',   N'AQAAAAIAAYagAAAAEL1XQmE7rKjWgwVdvEui0BLHuNj1myu8n8YuJYLCGdauaEylkcjycS54MzPUCYClQQ==', 0, 0, '2026-12-02T09:00:00'),
         (4,  4,  N'gerente.norte',    N'AQAAAAIAAYagAAAAEL1XQmE7rKjWgwVdvEui0BLHuNj1myu8n8YuJYLCGdauaEylkcjycS54MzPUCYClQQ==', 0, 0, '2026-12-02T09:15:00'),
@@ -2967,6 +2993,13 @@ GO
 
 GO
 
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Vistas de reportes (vw_*)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
+
 -- =============================
 -- 6. Crear las vistas
 -- =============================
@@ -3399,8 +3432,15 @@ GROUP BY t.name
 
 GO
 
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Vistas de apoyo (faltantes y personal del día)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
+
 -- =============================
--- 7. Vistas de apoyo y procedimientos almacenados
+-- 7. Vistas de apoyo
 -- =============================
 
 -- Faltantes de cada tienda: variantes por debajo del mínimo y cuántos de sus
@@ -3448,32 +3488,72 @@ JOIN dbo.Store st                 ON st.Id = ph.Store_Id
 LEFT JOIN dbo.Attendance a        ON a.Employee_Id = e.Id AND a.WorkDate = CAST(SYSUTCDATETIME() AS DATE) AND a.Active = 1;
 GO
 
--- balance de una tienda en un rango de fechas
-CREATE OR ALTER PROCEDURE dbo.usp_StoreBalance
-    @StoreId INT,
-    @FromDate DATE = NULL,
-    @ToDate DATE = NULL
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Funciones escalares (fn_*)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
+
+-- =============================
+-- 8. Crear las funciones
+-- =============================
+
+-- Precio de venta vigente de una variante: su precio propio (PriceOverride) o,
+-- si no tiene, el precio base del modelo de prenda. NULL si la variante no existe.
+CREATE OR ALTER FUNCTION dbo.fn_VariantPrice (@ClotheVariantId INT)
+RETURNS DECIMAL(18,2)
 AS
 BEGIN
-    SET NOCOUNT ON;
+    RETURN (
+        SELECT ISNULL(cv.PriceOverride, c.BasePrice)
+        FROM dbo.ClotheVariant cv
+        JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id
+        WHERE cv.Id = @ClotheVariantId
+    );
+END
+GO
 
-    SET @FromDate = ISNULL(@FromDate, DATEADD(month, -6, CAST(SYSUTCDATETIME() AS DATE)));
-    SET @ToDate   = ISNULL(@ToDate, CAST(SYSUTCDATETIME() AS DATE));
+-- Unidades de una variante disponibles en una tienda: suma de todos sus
+-- cubículos (bodega + piso de venta). Devuelve 0 si no hay ninguna.
+CREATE OR ALTER FUNCTION dbo.fn_StoreStock (@StoreId INT, @ClotheVariantId INT)
+RETURNS INT
+AS
+BEGIN
+    RETURN (
+        SELECT ISNULL(SUM(cic.Quantity), 0)
+        FROM dbo.ClothesInCubicle cic
+        JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
+        JOIN dbo.Rack r     ON r.Id = cu.Rack_Id
+        WHERE r.Store_Id = @StoreId AND cic.ClotheVariant_Id = @ClotheVariantId
+    );
+END
+GO
 
-    SELECT @StoreId AS Store_Id,
-           ISNULL(inc.Income, 0)   AS Income,
-           ISNULL(exp.Expenses, 0) AS Expenses,
-           ISNULL(inc.Income, 0) - ISNULL(exp.Expenses, 0) AS Profit
-    FROM (SELECT 1 AS dummy) d
-    OUTER APPLY (
-        SELECT SUM(b.Total) AS Income
+-- Ingresos de una tienda en un rango de fechas: facturas PAID / SHIPPED / DELIVERED.
+-- Se usa desde usp_StoreBalance, usp_AreaBalance y usp_NationalBalance.
+CREATE OR ALTER FUNCTION dbo.fn_StoreIncome (@StoreId INT, @FromDate DATE, @ToDate DATE)
+RETURNS DECIMAL(18,2)
+AS
+BEGIN
+    RETURN (
+        SELECT ISNULL(SUM(b.Total), 0)
         FROM dbo.Bill b
-        WHERE b.Active = 1 AND b.Status IN ('PAID','SHIPPED','DELIVERED')
+        WHERE b.Active = 1
+          AND b.Status IN ('PAID','SHIPPED','DELIVERED')
           AND b.Store_Id = @StoreId
           AND CAST(b.RegistrationDate AS DATE) BETWEEN @FromDate AND @ToDate
-    ) inc
-    OUTER APPLY (
-        SELECT SUM(x.Amount) AS Expenses
+    );
+END
+GO
+
+-- Egresos de una tienda en un rango: compras RECEIVED + gastos operativos + planilla pagada.
+CREATE OR ALTER FUNCTION dbo.fn_StoreExpenses (@StoreId INT, @FromDate DATE, @ToDate DATE)
+RETURNS DECIMAL(18,2)
+AS
+BEGIN
+    RETURN (
+        SELECT ISNULL(SUM(x.Amount), 0)
         FROM (
             SELECT po.Total AS Amount FROM dbo.PurchaseOrder po
             WHERE po.Active = 1 AND po.Status = 'RECEIVED' AND po.Store_Id = @StoreId
@@ -3487,7 +3567,57 @@ BEGIN
             WHERE p.Active = 1 AND p.PaidDate IS NOT NULL AND p.Store_Id = @StoreId
               AND p.PaidDate BETWEEN @FromDate AND @ToDate
         ) x
-    ) exp;
+    );
+END
+GO
+
+-- Total comprado por una persona en toda la empresa (facturas no anuladas).
+-- La usan el dashboard de mejores clientes y el perfil del cliente.
+CREATE OR ALTER FUNCTION dbo.fn_CustomerSpent (@PersonId INT)
+RETURNS DECIMAL(18,2)
+AS
+BEGIN
+    RETURN (
+        SELECT ISNULL(SUM(b.Total), 0)
+        FROM dbo.Bill b
+        WHERE b.Active = 1
+          AND b.Status <> 'CANCELLED'
+          AND b.Person_Id = @PersonId
+    );
+END
+GO
+
+
+/* ----------------------------------------------------------------------------
+   Pedestal - Procedimientos almacenados (usp_*)
+   Se ejecuta sobre la base Pedestal_eCloset; el orden completo está en
+   Ejecutar_Todo.sql y en el script único Pedestal_eCloset.sql.
+   ---------------------------------------------------------------------------- */
+
+-- =============================
+-- 9. Crear los procedimientos almacenados
+-- =============================
+-- balance de una tienda en un rango de fechas
+CREATE OR ALTER PROCEDURE dbo.usp_StoreBalance
+    @StoreId INT,
+    @FromDate DATE = NULL,
+    @ToDate DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SET @FromDate = ISNULL(@FromDate, DATEADD(month, -6, CAST(SYSUTCDATETIME() AS DATE)));
+    SET @ToDate   = ISNULL(@ToDate, CAST(SYSUTCDATETIME() AS DATE));
+
+    -- Los importes salen de las funciones fn_StoreIncome y fn_StoreExpenses,
+    -- así el cálculo de ingresos/egresos vive en un solo lugar.
+    DECLARE @income   DECIMAL(18,2) = dbo.fn_StoreIncome(@StoreId, @FromDate, @ToDate);
+    DECLARE @expenses DECIMAL(18,2) = dbo.fn_StoreExpenses(@StoreId, @FromDate, @ToDate);
+
+    SELECT @StoreId AS Store_Id,
+           @income   AS Income,
+           @expenses AS Expenses,
+           @income - @expenses AS Profit;
 END
 GO
 
@@ -3504,34 +3634,12 @@ BEGIN
     SET @ToDate   = ISNULL(@ToDate, CAST(SYSUTCDATETIME() AS DATE));
 
     SELECT @AreaId AS WorkArea_Id,
-           ISNULL(SUM(inc.Income), 0)   AS Income,
-           ISNULL(SUM(exp.Expenses), 0) AS Expenses,
-           ISNULL(SUM(inc.Income), 0) - ISNULL(SUM(exp.Expenses), 0) AS Profit,
-           (SELECT COUNT(*) FROM dbo.Store st WHERE st.WorkArea_Id = @AreaId AND st.Active = 1) AS StoreCount
+           ISNULL(SUM(dbo.fn_StoreIncome(st.Id, @FromDate, @ToDate)), 0)   AS Income,
+           ISNULL(SUM(dbo.fn_StoreExpenses(st.Id, @FromDate, @ToDate)), 0) AS Expenses,
+           ISNULL(SUM(dbo.fn_StoreIncome(st.Id, @FromDate, @ToDate)), 0)
+             - ISNULL(SUM(dbo.fn_StoreExpenses(st.Id, @FromDate, @ToDate)), 0) AS Profit,
+           COUNT(*) AS StoreCount
     FROM dbo.Store st
-    OUTER APPLY (
-        SELECT SUM(b.Total) AS Income
-        FROM dbo.Bill b
-        WHERE b.Active = 1 AND b.Status IN ('PAID','SHIPPED','DELIVERED')
-          AND b.Store_Id = st.Id
-          AND CAST(b.RegistrationDate AS DATE) BETWEEN @FromDate AND @ToDate
-    ) inc
-    OUTER APPLY (
-        SELECT SUM(x.Amount) AS Expenses
-        FROM (
-            SELECT po.Total AS Amount FROM dbo.PurchaseOrder po
-            WHERE po.Active = 1 AND po.Status = 'RECEIVED' AND po.Store_Id = st.Id
-              AND po.ReceivedDate BETWEEN @FromDate AND @ToDate
-            UNION ALL
-            SELECT e.Amount FROM dbo.Expense e
-            WHERE e.Active = 1 AND e.Store_Id = st.Id
-              AND e.ExpenseDate BETWEEN @FromDate AND @ToDate
-            UNION ALL
-            SELECT p.GrossAmount FROM dbo.Payroll p
-            WHERE p.Active = 1 AND p.PaidDate IS NOT NULL AND p.Store_Id = st.Id
-              AND p.PaidDate BETWEEN @FromDate AND @ToDate
-        ) x
-    ) exp
     WHERE st.WorkArea_Id = @AreaId AND st.Active = 1;
 END
 GO
@@ -3548,36 +3656,14 @@ BEGIN
     SET @FromDate = ISNULL(@FromDate, DATEADD(month, -6, CAST(SYSUTCDATETIME() AS DATE)));
     SET @ToDate   = ISNULL(@ToDate, CAST(SYSUTCDATETIME() AS DATE));
 
-    SELECT ISNULL(SUM(inc.Income), 0)   AS Income,
-           ISNULL(SUM(exp.Expenses), 0) AS Expenses,
-           ISNULL(SUM(inc.Income), 0) - ISNULL(SUM(exp.Expenses), 0) AS Profit,
+    SELECT ISNULL(SUM(dbo.fn_StoreIncome(st.Id, @FromDate, @ToDate)), 0)   AS Income,
+           ISNULL(SUM(dbo.fn_StoreExpenses(st.Id, @FromDate, @ToDate)), 0) AS Expenses,
+           ISNULL(SUM(dbo.fn_StoreIncome(st.Id, @FromDate, @ToDate)), 0)
+             - ISNULL(SUM(dbo.fn_StoreExpenses(st.Id, @FromDate, @ToDate)), 0) AS Profit,
            COUNT(DISTINCT st.WorkArea_Id) AS AreaCount,
            COUNT(DISTINCT st.Id) AS StoreCount
     FROM dbo.Store st
     JOIN dbo.WorkArea wa ON wa.Id = st.WorkArea_Id
-    OUTER APPLY (
-        SELECT SUM(b.Total) AS Income
-        FROM dbo.Bill b
-        WHERE b.Active = 1 AND b.Status IN ('PAID','SHIPPED','DELIVERED')
-          AND b.Store_Id = st.Id
-          AND CAST(b.RegistrationDate AS DATE) BETWEEN @FromDate AND @ToDate
-    ) inc
-    OUTER APPLY (
-        SELECT SUM(x.Amount) AS Expenses
-        FROM (
-            SELECT po.Total AS Amount FROM dbo.PurchaseOrder po
-            WHERE po.Active = 1 AND po.Status = 'RECEIVED' AND po.Store_Id = st.Id
-              AND po.ReceivedDate BETWEEN @FromDate AND @ToDate
-            UNION ALL
-            SELECT e.Amount FROM dbo.Expense e
-            WHERE e.Active = 1 AND e.Store_Id = st.Id
-              AND e.ExpenseDate BETWEEN @FromDate AND @ToDate
-            UNION ALL
-            SELECT p.GrossAmount FROM dbo.Payroll p
-            WHERE p.Active = 1 AND p.PaidDate IS NOT NULL AND p.Store_Id = st.Id
-              AND p.PaidDate BETWEEN @FromDate AND @ToDate
-        ) x
-    ) exp
     WHERE st.Active = 1 AND (@NationId IS NULL OR wa.Nation_Id = @NationId);
 END
 GO
@@ -3589,9 +3675,15 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    SELECT ss.Store_Id, ss.ClotheVariant_Id, ss.Sku, ss.ClotheName,
+    -- Talla y color se agregan aquí porque la vista trabaja a nivel de variante.
+    SELECT ss.Store_Id, st.Name AS StoreName, ss.ClotheVariant_Id, ss.Sku, ss.ClotheName,
+           sz.Name AS SizeName, co.Name AS ColorName,
            ss.MinStock, ss.Quantity, ss.Missing, ss.SuppliersAvailable
     FROM dbo.vw_StoreShortage ss
+    JOIN dbo.Store st         ON st.Id = ss.Store_Id
+    JOIN dbo.ClotheVariant cv ON cv.Id = ss.ClotheVariant_Id
+    JOIN dbo.Size sz          ON sz.Id = cv.Size_Id
+    JOIN dbo.Color co         ON co.Id = cv.Color_Id
     WHERE ss.Store_Id = @StoreId
     ORDER BY ss.Missing DESC;
 END
@@ -3906,3 +3998,4 @@ BEGIN
     ORDER BY ss.SuppliersAvailable, ss.Missing DESC;
 END
 GO
+
