@@ -20,12 +20,137 @@ public sealed class HrService
 
     private readonly PedestalDbContext _db;
     private readonly AuditService _audit;
+    private readonly DatabaseProcedures _procedures;
     private readonly PasswordHasher<string> _passwordHasher = new();
 
-    public HrService(PedestalDbContext db, AuditService audit)
+    public HrService(PedestalDbContext db, AuditService audit, DatabaseProcedures procedures)
     {
         _db = db;
         _audit = audit;
+        _procedures = procedures;
+    }
+
+    // ------------------------------------------------------------------
+    // Asistencias y resumen de planilla (procedimientos almacenados)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// Marca la llegada o la salida del día (usp_RegisterAttendance). El propio
+    /// empleado marca con su token; un jefe puede marcar a su personal.
+    /// </summary>
+    public async Task<ServiceResult<AttendanceResultDto>> RegisterAttendanceAsync(
+        RegisterAttendanceDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var employeeId = dto.EmployeeId ?? user.GetEmployeeId();
+
+        if (employeeId is null)
+        {
+            return ServiceResult<AttendanceResultDto>.Fail(
+                403, "Sin empleado", "La cuenta no tiene un empleado asociado; indicá EmployeeId.");
+        }
+
+        if (dto.EmployeeId.HasValue && dto.EmployeeId != user.GetEmployeeId() && !scope.IsGlobal)
+        {
+            var employeeStoreId = await _db.PositionHistorials.AsNoTracking()
+                .Where(history => history.EmployeeId == employeeId.Value
+                    && history.LastDate == null && history.Active && history.StoreId != null)
+                .Select(history => history.StoreId)
+                .FirstOrDefaultAsync(ct);
+
+            var storeAreaId = employeeStoreId is null
+                ? null
+                : await _db.Stores.AsNoTracking()
+                    .Where(store => store.Id == employeeStoreId.Value)
+                    .Select(store => (int?)store.WorkAreaId)
+                    .FirstOrDefaultAsync(ct);
+
+            if (!storeAreaId.HasValue
+                || !scope.AllowsStore(employeeStoreId!.Value, storeAreaId.Value))
+            {
+                return ServiceResult<AttendanceResultDto>.Fail(
+                    403, "Fuera de alcance", "Ese empleado no pertenece a tu alcance.");
+            }
+        }
+
+        var kind = (dto.Kind ?? string.Empty).Trim().ToUpperInvariant();
+        var code = await _procedures.RegisterAttendanceAsync(employeeId.Value, dto.StoreId, kind, ct);
+
+        return code switch
+        {
+            DatabaseProcedures.AttendanceRegistered => ServiceResult<AttendanceResultDto>.Ok(
+                new AttendanceResultDto
+                {
+                    EmployeeId = employeeId.Value,
+                    Kind = kind,
+                    Message = kind == "IN" ? "Llegada registrada." : "Salida registrada."
+                }),
+            DatabaseProcedures.AttendanceAlreadyRegistered => ServiceResult<AttendanceResultDto>.Fail(
+                409, "Marcaje duplicado",
+                kind == "IN" ? "Ya está marcada la llegada de hoy." : "Ya está registrada la salida de hoy."),
+            DatabaseProcedures.AttendanceWithoutCheckIn => ServiceResult<AttendanceResultDto>.Fail(
+                409, "Sin llegada", "Primero hay que marcar la llegada del día."),
+            DatabaseProcedures.AttendanceInvalidKind => ServiceResult<AttendanceResultDto>.Fail(
+                400, "Tipo inválido", "Usá IN para la llegada o OUT para la salida."),
+            _ => ServiceResult<AttendanceResultDto>.Fail(
+                409, "Empleado sin tienda", "El empleado no tiene una tienda asignada.")
+        };
+    }
+
+    /// <summary>Resumen de planilla de una tienda en un período (usp_PayrollSummary).</summary>
+    public async Task<ServiceResult<PayrollSummaryDto>> GetPayrollSummaryAsync(
+        int? storeId, DateOnly? from, DateOnly? to, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolvedStoreId = scope.ResolveStoreId(storeId);
+
+        if (resolvedStoreId is null)
+        {
+            return ServiceResult<PayrollSummaryDto>.Fail(
+                403, "Fuera de alcance", "Indica la tienda o usa un token con tienda asignada.");
+        }
+
+        var storeAreaId = await _db.Stores.AsNoTracking()
+            .Where(store => store.Id == resolvedStoreId.Value && store.Active)
+            .Select(store => (int?)store.WorkAreaId)
+            .FirstOrDefaultAsync(ct);
+
+        if (!storeAreaId.HasValue || !scope.AllowsStore(resolvedStoreId.Value, storeAreaId.Value))
+        {
+            return ServiceResult<PayrollSummaryDto>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var periodEnd = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var periodStart = from ?? periodEnd.AddMonths(-6);
+
+        if (periodStart > periodEnd)
+        {
+            return ServiceResult<PayrollSummaryDto>.Fail(
+                400, "Período inválido", "La fecha inicial no puede ser posterior a la final.");
+        }
+
+        var summary = await _procedures.PayrollSummaryAsync(
+            resolvedStoreId.Value, periodStart, periodEnd, ct);
+
+        if (summary is null)
+        {
+            return ServiceResult<PayrollSummaryDto>.Fail(
+                404, "Sin planilla", "No hay planilla registrada en ese período.");
+        }
+
+        return ServiceResult<PayrollSummaryDto>.Ok(new PayrollSummaryDto
+        {
+            StoreId = summary.StoreId,
+            PeriodStart = summary.PeriodStart,
+            PeriodEnd = summary.PeriodEnd,
+            EmployeeCount = summary.EmployeeCount,
+            TotalGross = summary.TotalGross,
+            TotalDeductions = summary.TotalDeductions,
+            TotalNet = summary.TotalNet,
+            TotalPaid = summary.TotalPaid,
+            TotalPending = summary.TotalPending
+        });
     }
 
     // ------------------------------------------------------------------

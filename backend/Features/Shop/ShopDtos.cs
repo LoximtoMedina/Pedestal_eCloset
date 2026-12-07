@@ -180,3 +180,18 @@ public sealed class BillSummaryDto
     public string PaymentReference { get; set; } = string.Empty;
     public string ShipmentStatus { get; set; } = string.Empty;
 }
+
+/// <summary>Cupón vigente del cliente para el selector del checkout (usp_UserCoupons).</summary>
+public sealed class AvailableCouponDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public string DiscountKind { get; set; } = string.Empty;
+    public decimal? Percentage { get; set; }
+    public decimal? Amount { get; set; }
+    public DateOnly StartDate { get; set; }
+    public DateOnly FinishDate { get; set; }
+    public decimal MinPurchaseAmount { get; set; }
+    public int? UsesLeft { get; set; }
+}

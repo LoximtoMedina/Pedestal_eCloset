@@ -14,10 +14,12 @@ namespace Pedestal.Api.Features.Dashboards;
 public sealed class DashboardsService
 {
     private readonly PedestalDbContext _db;
+    private readonly DatabaseProcedures _procedures;
 
-    public DashboardsService(PedestalDbContext db)
+    public DashboardsService(PedestalDbContext db, DatabaseProcedures procedures)
     {
         _db = db;
+        _procedures = procedures;
     }
 
     // ==================================================================
@@ -778,6 +780,81 @@ public sealed class DashboardsService
         }).ToList();
 
         return ServiceResult<List<DiscountImpactRowDto>>.Ok(items);
+    }
+
+    // ==================================================================
+    // Resúmenes del período (procedimientos almacenados)
+    // ==================================================================
+
+    /// <summary>Balance del período de la tienda (usp_StoreBalance).</summary>
+    public async Task<ServiceResult<BalanceSummaryDto>> GetStoreSummaryAsync(
+        int? storeId, DateRangeQuery range, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var resolved = await ResolveStoreAsync(storeId, user, ct);
+        if (!resolved.Ok)
+        {
+            return ServiceResult<BalanceSummaryDto>.Fail(403, "Fuera de alcance", resolved.Error!);
+        }
+
+        var balance = await _procedures.StoreBalanceAsync(resolved.StoreId, range.From, range.To, ct);
+
+        return ServiceResult<BalanceSummaryDto>.Ok(new BalanceSummaryDto
+        {
+            Income = balance.Income,
+            Expenses = balance.Expenses,
+            Profit = balance.Profit,
+            StoreCount = 1
+        });
+    }
+
+    /// <summary>Balance del período del área (usp_AreaBalance).</summary>
+    public async Task<ServiceResult<BalanceSummaryDto>> GetAreaSummaryAsync(
+        int? areaId, DateRangeQuery range, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolved = ResolveArea(scope, areaId);
+
+        if (!resolved.Ok)
+        {
+            return ServiceResult<BalanceSummaryDto>.Fail(403, "Fuera de alcance", resolved.Error!);
+        }
+
+        if (resolved.AreaId is null)
+        {
+            return ServiceResult<BalanceSummaryDto>.Fail(
+                400, "Falta el área", "Indicá el área a consultar.");
+        }
+
+        var balance = await _procedures.AreaBalanceAsync(resolved.AreaId.Value, range.From, range.To, ct);
+
+        return ServiceResult<BalanceSummaryDto>.Ok(new BalanceSummaryDto
+        {
+            Income = balance.Income,
+            Expenses = balance.Expenses,
+            Profit = balance.Profit,
+            StoreCount = balance.StoreCount
+        });
+    }
+
+    /// <summary>Balance del período de la empresa (usp_NationalBalance).</summary>
+    public async Task<ServiceResult<BalanceSummaryDto>> GetNationalSummaryAsync(
+        DateRangeQuery range, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        if (!RequireNational(user, out var error))
+        {
+            return ServiceResult<BalanceSummaryDto>.Fail(403, "Fuera de alcance", error!);
+        }
+
+        var balance = await _procedures.NationalBalanceAsync(null, range.From, range.To, ct);
+
+        return ServiceResult<BalanceSummaryDto>.Ok(new BalanceSummaryDto
+        {
+            Income = balance.Income,
+            Expenses = balance.Expenses,
+            Profit = balance.Profit,
+            StoreCount = balance.StoreCount,
+            AreaCount = balance.AreaCount
+        });
     }
 
     // ==================================================================

@@ -34,6 +34,21 @@ public sealed class PayrollController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Resumen de planilla del período (usp_PayrollSummary).</summary>
+    [HttpGet("summary")]
+    [Authorize(Policy = PermissionCodes.HrRead)]
+    [ProducesResponseType(typeof(PayrollSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetSummary(
+        [FromQuery] int? storeId,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        CancellationToken ct)
+    {
+        var result = await _hrService.GetPayrollSummaryAsync(storeId, from, to, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Genera la planilla del período para las asignaciones vigentes.</summary>
     [HttpPost("generate")]
     [Authorize(Policy = PermissionCodes.HrCreate)]

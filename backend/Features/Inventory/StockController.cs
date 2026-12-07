@@ -40,6 +40,17 @@ public sealed class StockController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Faltantes de la tienda y si sus proveedores pueden surtirlos (usp_StoreShortage).</summary>
+    [HttpGet("shortage")]
+    [Authorize(Policy = PermissionCodes.InventoryRead)]
+    [ProducesResponseType(typeof(List<ShortageItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetShortage([FromQuery] int? storeId, CancellationToken ct)
+    {
+        var result = await _inventoryService.GetShortageAsync(storeId, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Fija la cantidad de una variante en un cubículo concreto.</summary>
     [HttpPut("assign")]
     [Authorize(Policy = PermissionCodes.InventoryUpdate)]

@@ -137,6 +137,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<DatabaseProcedures>();
 
 // --- Reglas compartidas entre features (cupones y stock para Shop, Pos y User) ---
 builder.Services.AddScoped<CouponValidator>();

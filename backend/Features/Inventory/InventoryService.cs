@@ -23,11 +23,13 @@ public sealed class InventoryService
 
     private readonly PedestalDbContext _db;
     private readonly AuditService _audit;
+    private readonly DatabaseProcedures _procedures;
 
-    public InventoryService(PedestalDbContext db, AuditService audit)
+    public InventoryService(PedestalDbContext db, AuditService audit, DatabaseProcedures procedures)
     {
         _db = db;
         _audit = audit;
+        _procedures = procedures;
     }
 
     // ------------------------------------------------------------------
@@ -556,7 +558,7 @@ public sealed class InventoryService
             new PagedResult<StockItemDto>(items, allItems.Count, query.Page, query.PageSize));
     }
 
-    /// <summary>Variantes por debajo del mínimo en una tienda (vista vw_LowStock).</summary>
+    /// <summary>Variantes por debajo del mínimo en una tienda (usp_LowStock).</summary>
     public async Task<ServiceResult<List<LowStockItemDto>>> GetLowStockAsync(
         int? storeId, ClaimsPrincipal user, CancellationToken ct = default)
     {
@@ -575,10 +577,9 @@ public sealed class InventoryService
                 403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
         }
 
-        var items = await _db.VwLowStocks.AsNoTracking()
-            .Where(row => row.StoreId == resolvedStoreId.Value)
-            .OrderBy(row => row.StoreName)
-            .ThenBy(row => row.ClotheName)
+        var rows = await _procedures.LowStockAsync(resolvedStoreId.Value, ct);
+
+        var items = rows
             .Select(row => new LowStockItemDto
             {
                 StoreId = row.StoreId,
@@ -588,12 +589,184 @@ public sealed class InventoryService
                 ClotheName = row.ClotheName,
                 SizeName = row.SizeName,
                 ColorName = row.ColorName,
-                Quantity = row.Quantity ?? 0,
+                Quantity = row.Quantity,
                 MinStock = row.MinStock
             })
-            .ToListAsync(ct);
+            .OrderBy(item => item.StoreName)
+            .ThenBy(item => item.ClotheName)
+            .ToList();
 
         return ServiceResult<List<LowStockItemDto>>.Ok(items);
+    }
+
+    /// <summary>Faltantes de la tienda y si sus proveedores pueden surtirlos (usp_StoreShortage).</summary>
+    public async Task<ServiceResult<List<ShortageItemDto>>> GetShortageAsync(
+        int? storeId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolvedStoreId = scope.ResolveStoreId(storeId);
+
+        if (resolvedStoreId is null)
+        {
+            return ServiceResult<List<ShortageItemDto>>.Fail(
+                403, "Fuera de alcance", "Indica la tienda o usa un token con tienda asignada.");
+        }
+
+        if (!await CanUseStoreAsync(scope, resolvedStoreId.Value, ct))
+        {
+            return ServiceResult<List<ShortageItemDto>>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var rows = await _procedures.StoreShortageAsync(resolvedStoreId.Value, ct);
+
+        var items = rows
+            .Select(row => new ShortageItemDto
+            {
+                ClotheVariantId = row.ClotheVariantId,
+                Sku = row.Sku,
+                ClotheName = row.ClotheName,
+                MinStock = row.MinStock,
+                Quantity = row.Quantity,
+                Missing = row.Missing,
+                SuppliersAvailable = row.SuppliersAvailable,
+                Advice = row.Advice
+            })
+            .ToList();
+
+        return ServiceResult<List<ShortageItemDto>>.Ok(items);
+    }
+
+    /// <summary>
+    /// Pide un traspaso de stock entre dos tiendas del alcance. La solicitud queda
+    /// PENDING hasta que el jefe de la tienda de origen la responda
+    /// (usp_RequestStockTransfer).
+    /// </summary>
+    public async Task<ServiceResult<TransferResultDto>> RequestTransferAsync(
+        RequestTransferDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+
+        if (dto.FromStoreId == dto.ToStoreId)
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                400, "Traspaso inválido", "La tienda de origen y la de destino deben ser distintas.");
+        }
+
+        if (!await CanUseStoreAsync(scope, dto.FromStoreId, ct))
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                403, "Fuera de alcance", "La tienda de origen no pertenece a tu alcance.");
+        }
+
+        if (!await CanUseStoreAsync(scope, dto.ToStoreId, ct))
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                403, "Fuera de alcance", "La tienda de destino no pertenece a tu alcance.");
+        }
+
+        var employeeId = await GetEmployeeIdAsync(user, ct);
+
+        var requestId = await _procedures.RequestStockTransferAsync(
+            dto.ClotheVariantId, dto.FromStoreId, dto.ToStoreId, dto.Quantity, employeeId, dto.Note, ct);
+
+        if (requestId is null)
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                400, "Traspaso inválido",
+                "Revisá la cantidad (mayor que cero), las tiendas (distintas y existentes) y la variante.");
+        }
+
+        _audit.Log("StockTransferRequest", "INSERT", requestId.Value.ToString(), user.GetAccountId(), new
+        {
+            dto.ClotheVariantId,
+            dto.FromStoreId,
+            dto.ToStoreId,
+            dto.Quantity,
+            dto.Note
+        });
+
+        return ServiceResult<TransferResultDto>.Ok(new TransferResultDto
+        {
+            RequestId = requestId.Value,
+            Status = "PENDING",
+            Message = "Solicitud registrada; queda pendiente de aprobación."
+        }, 201);
+    }
+
+    /// <summary>
+    /// Aprueba (mueve el stock y deja el movimiento TRANSFER) o rechaza una
+    /// solicitud pendiente (usp_RespondStockTransfer).
+    /// </summary>
+    public async Task<ServiceResult<TransferResultDto>> RespondTransferAsync(
+        int requestId, RespondTransferDto dto, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var details = await _procedures.StockTransferDetailsAsync(requestId, ct);
+
+        if (details is null)
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                404, "Solicitud no encontrada", "No existe un traspaso con ese identificador.");
+        }
+
+        var scope = ScopeFilter.From(user);
+
+        if (!await CanUseStoreAsync(scope, details.Value.FromStoreId, ct)
+            && !await CanUseStoreAsync(scope, details.Value.ToStoreId, ct))
+        {
+            return ServiceResult<TransferResultDto>.Fail(
+                403, "Fuera de alcance", "Ninguna de las tiendas del traspaso pertenece a tu alcance.");
+        }
+
+        var employeeId = await GetEmployeeIdAsync(user, ct);
+        var code = await _procedures.RespondStockTransferAsync(requestId, dto.Accept, employeeId, dto.Note, ct);
+
+        switch (code)
+        {
+            case DatabaseProcedures.TransferApproved:
+                _audit.Log("StockTransferRequest", "UPDATE", requestId.ToString(), user.GetAccountId(), new
+                {
+                    Status = "APPROVED",
+                    dto.Note
+                });
+
+                return ServiceResult<TransferResultDto>.Ok(new TransferResultDto
+                {
+                    RequestId = requestId,
+                    Status = "APPROVED",
+                    Message = "Traspaso aprobado: el stock ya está en la tienda de destino."
+                });
+
+            case DatabaseProcedures.TransferRejected:
+                _audit.Log("StockTransferRequest", "UPDATE", requestId.ToString(), user.GetAccountId(), new
+                {
+                    Status = "REJECTED",
+                    dto.Note
+                });
+
+                return ServiceResult<TransferResultDto>.Ok(new TransferResultDto
+                {
+                    RequestId = requestId,
+                    Status = "REJECTED",
+                    Message = "Traspaso rechazado."
+                });
+
+            case DatabaseProcedures.TransferAlreadyResolved:
+                return ServiceResult<TransferResultDto>.Fail(
+                    409, "Solicitud ya resuelta", $"El traspaso ya está en estado {details.Value.Status}.");
+
+            case DatabaseProcedures.TransferInsufficientStock:
+                return ServiceResult<TransferResultDto>.Fail(
+                    409, "Stock insuficiente", "La tienda de origen ya no tiene las unidades pedidas.");
+
+            case DatabaseProcedures.TransferWithoutDestination:
+                return ServiceResult<TransferResultDto>.Fail(
+                    409, "Tienda sin ubicaciones", "La tienda de destino no tiene cubículos donde recibir el stock.");
+
+            default:
+                return ServiceResult<TransferResultDto>.Fail(
+                    404, "Solicitud no encontrada", "No existe un traspaso con ese identificador.");
+        }
     }
 
     /// <summary>Fija la cantidad de una variante en un cubículo y registra el ADJUST del cambio.</summary>
@@ -967,6 +1140,37 @@ public sealed class InventoryService
             .FirstOrDefaultAsync(ct);
 
     /// <summary>Comprueba que la tienda esté activa y dentro del alcance del token.</summary>
+    /// <summary>Empleado de la cuenta del token (null si la cuenta no es personal de tienda).</summary>
+    private async Task<int?> GetEmployeeIdAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        // El token ya trae el empleado cuando la cuenta pertenece a la planilla.
+        if (user.GetEmployeeId() is int claimEmployeeId)
+        {
+            return claimEmployeeId;
+        }
+
+        var accountId = user.GetAccountId();
+        if (!accountId.HasValue)
+        {
+            return null;
+        }
+
+        var personId = await _db.Accounts.AsNoTracking()
+            .Where(account => account.Id == accountId.Value)
+            .Select(account => (int?)account.PersonId)
+            .FirstOrDefaultAsync(ct);
+
+        if (!personId.HasValue)
+        {
+            return null;
+        }
+
+        return await _db.Employees.AsNoTracking()
+            .Where(employee => employee.PersonId == personId.Value && employee.Active)
+            .Select(employee => (int?)employee.Id)
+            .FirstOrDefaultAsync(ct);
+    }
+
     private async Task<bool> CanUseStoreAsync(ScopeFilter scope, int storeId, CancellationToken ct)
     {
         var storeAreaId = await _db.Stores.AsNoTracking()

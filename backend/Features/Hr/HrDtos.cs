@@ -208,3 +208,38 @@ public sealed class MarkPaidDto
     /// <summary>Fecha de pago; por defecto hoy.</summary>
     public DateOnly? PaidDate { get; set; }
 }
+
+/// <summary>Marcaje de llegada o salida (usp_RegisterAttendance).</summary>
+public sealed class RegisterAttendanceDto
+{
+    /// <summary>Empleado a marcar; si falta se usa el de la cuenta del token.</summary>
+    public int? EmployeeId { get; set; }
+
+    /// <summary>Tienda donde marca; si falta se usa la de su asignación vigente.</summary>
+    public int? StoreId { get; set; }
+
+    /// <summary>IN = llegada, OUT = salida.</summary>
+    public string Kind { get; set; } = "IN";
+}
+
+/// <summary>Resultado del marcaje de asistencia.</summary>
+public sealed class AttendanceResultDto
+{
+    public int EmployeeId { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+}
+
+/// <summary>Resumen de planilla de una tienda en un período (usp_PayrollSummary).</summary>
+public sealed class PayrollSummaryDto
+{
+    public int StoreId { get; set; }
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public int EmployeeCount { get; set; }
+    public decimal TotalGross { get; set; }
+    public decimal TotalDeductions { get; set; }
+    public decimal TotalNet { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal TotalPending { get; set; }
+}

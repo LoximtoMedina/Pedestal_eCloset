@@ -23,19 +23,54 @@ public sealed class ShopService
     private readonly PaymentRules _paymentRules;
     private readonly StockRules _stockRules;
     private readonly AuditService _audit;
+    private readonly DatabaseProcedures _procedures;
 
     public ShopService(
         PedestalDbContext db,
         BillCalculator billCalculator,
         PaymentRules paymentRules,
         StockRules stockRules,
-        AuditService audit)
+        AuditService audit,
+        DatabaseProcedures procedures)
     {
         _db = db;
         _billCalculator = billCalculator;
         _paymentRules = paymentRules;
         _stockRules = stockRules;
         _audit = audit;
+        _procedures = procedures;
+    }
+
+    /// <summary>Cupones vigentes del cliente para el checkout (usp_UserCoupons).</summary>
+    public async Task<ServiceResult<List<AvailableCouponDto>>> GetAvailableCouponsAsync(
+        ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var customer = await GetCustomerAsync(user, ct);
+        if (customer is null)
+        {
+            return ServiceResult<List<AvailableCouponDto>>.Fail(
+                403, "Cuenta sin cupones", "La cuenta no tiene un perfil de comprador.");
+        }
+
+        var rows = await _procedures.UserCouponsAsync(customer.Id, ct);
+
+        var items = rows
+            .Select(row => new AvailableCouponDto
+            {
+                Id = row.Id,
+                Name = row.Name,
+                Code = row.Code,
+                DiscountKind = row.DiscountKind,
+                Percentage = row.Percentage,
+                Amount = row.Amount,
+                StartDate = DateOnly.FromDateTime(row.StartDate),
+                FinishDate = DateOnly.FromDateTime(row.FinishDate),
+                MinPurchaseAmount = row.MinPurchaseAmount,
+                UsesLeft = row.UsesLeft
+            })
+            .ToList();
+
+        return ServiceResult<List<AvailableCouponDto>>.Ok(items);
     }
 
     // ---------------- Catálogo (anónimo) ----------------

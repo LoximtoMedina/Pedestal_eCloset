@@ -157,3 +157,41 @@ public sealed class CreateMovementDto
     [StringLength(250)]
     public string? Reason { get; set; }
 }
+
+/// <summary>Faltante de una tienda con la recomendación de reposición (usp_StoreShortage).</summary>
+public sealed class ShortageItemDto
+{
+    public int ClotheVariantId { get; set; }
+    public string Sku { get; set; } = string.Empty;
+    public string ClotheName { get; set; } = string.Empty;
+    public int MinStock { get; set; }
+    public int Quantity { get; set; }
+    public int Missing { get; set; }
+    public int SuppliersAvailable { get; set; }
+    public string Advice { get; set; } = string.Empty;
+}
+
+/// <summary>Datos para pedir un traspaso entre dos tiendas del alcance.</summary>
+public sealed class RequestTransferDto
+{
+    public int ClotheVariantId { get; set; }
+    public int FromStoreId { get; set; }
+    public int ToStoreId { get; set; }
+    public int Quantity { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>Respuesta a una solicitud de traspaso pendiente.</summary>
+public sealed class RespondTransferDto
+{
+    public bool Accept { get; set; }
+    public string? Note { get; set; }
+}
+
+/// <summary>Resultado de crear o responder un traspaso (usp_RequestStockTransfer / usp_RespondStockTransfer).</summary>
+public sealed class TransferResultDto
+{
+    public int RequestId { get; set; }
+    public string Status { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+}

@@ -18,6 +18,17 @@ public sealed class AreaDashboardsController : ControllerBase
         _dashboardsService = dashboardsService;
     }
 
+    /// <summary>Balance del período del área (total del rango) por usp_AreaBalance.</summary>
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(BalanceSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetSummary(
+        [FromQuery] int? areaId, [FromQuery] DateRangeQuery range, CancellationToken ct)
+    {
+        var result = await _dashboardsService.GetAreaSummaryAsync(areaId, range, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Ingresos vs egresos de cada tienda del área.</summary>
     [HttpGet("stores-balance")]
     [ProducesResponseType(typeof(List<ChartPointDto>), StatusCodes.Status200OK)]

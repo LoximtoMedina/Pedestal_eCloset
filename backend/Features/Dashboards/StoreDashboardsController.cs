@@ -18,6 +18,17 @@ public sealed class StoreDashboardsController : ControllerBase
         _dashboardsService = dashboardsService;
     }
 
+    /// <summary>Balance del período (total del rango) por usp_StoreBalance.</summary>
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(BalanceSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetSummary(
+        [FromQuery] int? storeId, [FromQuery] DateRangeQuery range, CancellationToken ct)
+    {
+        var result = await _dashboardsService.GetStoreSummaryAsync(storeId, range, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Ingresos vs egresos por mes.</summary>
     [HttpGet("balance")]
     [ProducesResponseType(typeof(List<ChartPointDto>), StatusCodes.Status200OK)]

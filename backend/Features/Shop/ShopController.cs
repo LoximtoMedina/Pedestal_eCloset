@@ -52,6 +52,17 @@ public sealed class ShopController : ControllerBase
 
     // ---------------- Carrito (cliente autenticado) ----------------
 
+    /// <summary>Cupones vigentes del cliente para el checkout (usp_UserCoupons).</summary>
+    [HttpGet("coupons")]
+    [Authorize]
+    [ProducesResponseType(typeof(List<AvailableCouponDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetCoupons(CancellationToken ct)
+    {
+        var result = await _shopService.GetAvailableCouponsAsync(User, ct);
+        return this.ToActionResult(result);
+    }
+
     [HttpGet("cart")]
     [Authorize]
     [ProducesResponseType(typeof(CartDto), StatusCodes.Status200OK)]

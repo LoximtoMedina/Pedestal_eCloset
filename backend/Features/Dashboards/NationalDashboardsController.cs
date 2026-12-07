@@ -18,6 +18,16 @@ public sealed class NationalDashboardsController : ControllerBase
         _dashboardsService = dashboardsService;
     }
 
+    /// <summary>Balance del período de la empresa (total del rango) por usp_NationalBalance.</summary>
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(BalanceSummaryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetSummary([FromQuery] DateRangeQuery range, CancellationToken ct)
+    {
+        var result = await _dashboardsService.GetNationalSummaryAsync(range, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Ingresos vs egresos de cada área.</summary>
     [HttpGet("areas-balance")]
     [ProducesResponseType(typeof(List<ChartPointDto>), StatusCodes.Status200OK)]

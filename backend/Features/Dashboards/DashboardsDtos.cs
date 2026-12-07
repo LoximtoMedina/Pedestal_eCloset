@@ -203,3 +203,17 @@ public sealed class DiscountImpactRowDto
     public int LinesAffected { get; set; }
     public decimal TotalDiscounted { get; set; }
 }
+
+/// <summary>Balance del período devuelto por los procedimientos de saldo (usp_*Balance).</summary>
+public sealed class BalanceSummaryDto
+{
+    public decimal Income { get; set; }
+    public decimal Expenses { get; set; }
+    public decimal Profit { get; set; }
+
+    /// <summary>Tiendas incluidas (area y nacional).</summary>
+    public int StoreCount { get; set; }
+
+    /// <summary>Áreas incluidas (solo nivel nacional).</summary>
+    public int AreaCount { get; set; }
+}
