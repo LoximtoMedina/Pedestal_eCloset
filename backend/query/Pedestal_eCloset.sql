@@ -21,6 +21,27 @@
    - Todos los campos indican NULL / NOT NULL y llevan comentario.
    ============================================================================ */
 
+/* ============================================================================
+   REINICIO OPCIONAL DE LA BASE DE DEMOSTRACIÓN
+   ----------------------------------------------------------------------------
+   El script es idempotente: cada bloque solo inserta si su tabla está vacía.
+   Si querés volver a sembrar todo (por ejemplo después de cambiar este archivo)
+   sin rehacer el contenedor, descomentá SOLO este bloque, ejecutalo primero y
+   después corré el resto del script.
+
+   OJO: borra la base Pedestal_eCloset completa con todos sus datos. Solo aplica
+   a la base de demostración; nunca lo corras contra datos reales.
+
+USE master;
+GO
+IF DB_ID(N'Pedestal_eCloset') IS NOT NULL
+BEGIN
+    ALTER DATABASE Pedestal_eCloset SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+    DROP DATABASE Pedestal_eCloset;
+END
+GO
+   ============================================================================ */
+
 SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
@@ -1853,8 +1874,10 @@ END
 GO
 
 -- Account: exactamente 25 cuentas (20 de personal + 5 clientes).
--- PasswordHash: PasswordHasher<string>. Todas usan la contraseña Pedestal.2026,
--- salvo la cuenta admin (Pedestal.Admin2026).
+-- PasswordHash: PasswordHasher<string>. Todas usan Pedestal.2026 salvo admin (Pedestal.Admin2026).
+-- El hash no incluye el nombre de usuario (el PasswordHasher actual lo ignora), por eso
+-- una misma cadena sirve para las 25 cuentas. Si el backend cambia a un hasher con sal
+-- por usuario, hay que regenerar cada hash con el usuario correspondiente.
 IF NOT EXISTS (SELECT 1 FROM dbo.Account)
 BEGIN
     SET IDENTITY_INSERT dbo.Account ON;
@@ -1911,6 +1934,15 @@ BEGIN
 END
 GO
 
+-- Pool de clientes web (usuario → persona) para las facturas y los cupones.
+IF OBJECT_ID(N'tempdb..#CustomerPool') IS NOT NULL DROP TABLE #CustomerPool;
+CREATE TABLE #CustomerPool (n INT NOT NULL PRIMARY KEY, PersonId INT NOT NULL, UserId INT NOT NULL);
+INSERT INTO #CustomerPool (n, PersonId, UserId)
+SELECT ROW_NUMBER() OVER (ORDER BY u.Id), u.Person_Id, u.Id
+FROM dbo.[User] u
+WHERE u.Active = 1;
+GO
+
 -- ---------------------------------------------------------------
 -- 5.2 Organización: país, áreas, tiendas, empleados
 -- ---------------------------------------------------------------
@@ -1941,6 +1973,32 @@ BEGIN
         (9, N'Pedestal Comayagua Centro',     N'Centro, Comayagua',       N'PHYSICAL',  3);
     SET IDENTITY_INSERT dbo.Store OFF;
 END
+GO
+
+-- Índices estables para la siembra generada. Las tablas siguientes se llenan tomando
+-- filas de estos pools por posición (n) y no por Id, así la siembra no depende de qué
+-- números asigne IDENTITY ni del orden en que se hayan creado los registros.
+-- Son tablas temporales de sesión: ejecutá el archivo completo en una sola conexión.
+IF OBJECT_ID(N'tempdb..#StorePool') IS NOT NULL DROP TABLE #StorePool;
+CREATE TABLE #StorePool (n INT NOT NULL PRIMARY KEY, StoreId INT NOT NULL, IsVirtual BIT NOT NULL);
+INSERT INTO #StorePool (n, StoreId, IsVirtual)
+SELECT ROW_NUMBER() OVER (ORDER BY Id), Id, CASE WHEN StoreType = 'VIRTUAL' THEN 1 ELSE 0 END
+FROM dbo.Store
+WHERE Active = 1;
+
+IF OBJECT_ID(N'tempdb..#PhysicalStorePool') IS NOT NULL DROP TABLE #PhysicalStorePool;
+CREATE TABLE #PhysicalStorePool (n INT NOT NULL PRIMARY KEY, StoreId INT NOT NULL);
+INSERT INTO #PhysicalStorePool (n, StoreId)
+SELECT ROW_NUMBER() OVER (ORDER BY Id), Id
+FROM dbo.Store
+WHERE Active = 1 AND StoreType <> 'VIRTUAL';
+
+IF OBJECT_ID(N'tempdb..#SupplierPool') IS NOT NULL DROP TABLE #SupplierPool;
+CREATE TABLE #SupplierPool (n INT NOT NULL PRIMARY KEY, SupplierId INT NOT NULL);
+INSERT INTO #SupplierPool (n, SupplierId)
+SELECT ROW_NUMBER() OVER (ORDER BY Id), Id
+FROM dbo.Supplier
+WHERE Active = 1;
 GO
 
 -- Position: 15 cargos, cada uno apunta a uno de los 9 roles.
@@ -2095,7 +2153,7 @@ BEGIN
     -- virtual, que funciona como centro de costo corporativo.
     INSERT INTO dbo.Payroll (Employee_Id, Store_Id, PeriodStart, PeriodEnd, GrossAmount, Deductions, PaidDate)
     SELECT e.Id,
-           COALESCE(ph.Store_Id, 3),
+           COALESCE(ph.Store_Id, (SELECT MIN(StoreId) FROM #StorePool WHERE IsVirtual = 1)),
            CAST('2026-08-01' AS DATE), CAST('2026-08-31' AS DATE),
            e.Salary, ROUND(e.Salary * 0.05, 2), NULL
     FROM dbo.Employee e
@@ -2103,7 +2161,7 @@ BEGIN
 
     INSERT INTO dbo.Payroll (Employee_Id, Store_Id, PeriodStart, PeriodEnd, GrossAmount, Deductions, PaidDate)
     SELECT e.Id,
-           COALESCE(ph.Store_Id, 3),
+           COALESCE(ph.Store_Id, (SELECT MIN(StoreId) FROM #StorePool WHERE IsVirtual = 1)),
            CAST('2026-09-01' AS DATE), CAST('2026-09-30' AS DATE),
            e.Salary, ROUND(e.Salary * 0.05, 2), CAST('2026-09-30' AS DATE)
     FROM dbo.Employee e
@@ -2111,7 +2169,7 @@ BEGIN
 
     INSERT INTO dbo.Payroll (Employee_Id, Store_Id, PeriodStart, PeriodEnd, GrossAmount, Deductions, PaidDate)
     SELECT e.Id,
-           COALESCE(ph.Store_Id, 3),
+           COALESCE(ph.Store_Id, (SELECT MIN(StoreId) FROM #StorePool WHERE IsVirtual = 1)),
            CAST('2026-10-01' AS DATE), CAST('2026-10-31' AS DATE),
            e.Salary, ROUND(e.Salary * 0.05, 2), NULL
     FROM dbo.Employee e
@@ -2124,11 +2182,17 @@ IF NOT EXISTS (SELECT 1 FROM dbo.StoreSupplier)
 BEGIN
     INSERT INTO dbo.StoreSupplier (Store_Id, Supplier_Id, AssignedDate, AssignedByEmployee_Id)
     SELECT s.Id,
-           ((s.Id + k.n) % 15) + 1,
+           sp.SupplierId,
            CAST('2025-01-15' AS DATE),
-           CASE WHEN s.WorkArea_Id = 1 THEN 6 WHEN s.WorkArea_Id = 2 THEN 11 ELSE 16 END
+           sup.Employee_Id
     FROM dbo.Store s
-    CROSS JOIN (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2) k;
+    CROSS JOIN (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2) k
+    CROSS APPLY (SELECT SupplierId FROM #SupplierPool
+                 WHERE n = ((s.Id + k.n) % (SELECT COUNT(*) FROM #SupplierPool)) + 1) sp
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = s.Id AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) sup;
 END
 GO
 
@@ -2236,6 +2300,15 @@ BEGIN
 END
 GO
 
+-- Pool de variantes (con su precio de venta vigente) para toda la siembra generada.
+IF OBJECT_ID(N'tempdb..#VariantPool') IS NOT NULL DROP TABLE #VariantPool;
+CREATE TABLE #VariantPool (n INT NOT NULL PRIMARY KEY, VariantId INT NOT NULL, Price DECIMAL(18,2) NOT NULL);
+INSERT INTO #VariantPool (n, VariantId, Price)
+SELECT ROW_NUMBER() OVER (ORDER BY cv.Id), cv.Id, ISNULL(cv.PriceOverride, c.BasePrice)
+FROM dbo.ClotheVariant cv
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id;
+GO
+
 -- Rack: 2 estanterías por tienda (18). Cubicle: 3 cubículos por estantería (54).
 IF NOT EXISTS (SELECT 1 FROM dbo.Rack)
 BEGIN
@@ -2281,7 +2354,7 @@ BEGIN
         WHILE @k < 6
         BEGIN
             SET @variantPos = ((@cub * 7 + @k * 13) % @variantTotal) + 1;
-            SET @variantId = (SELECT Id FROM (SELECT Id, ROW_NUMBER() OVER (ORDER BY Id) AS rn FROM dbo.ClotheVariant) v WHERE v.rn = @variantPos);
+            SET @variantId = (SELECT VariantId FROM #VariantPool WHERE n = @variantPos);
 
             IF NOT EXISTS (SELECT 1 FROM dbo.ClothesInCubicle WHERE Cubicle_Id = @cub AND ClotheVariant_Id = @variantId)
             BEGIN
@@ -2520,7 +2593,7 @@ END
 GO
 
 -- ---------------------------------------------------------------
--- 5.6 Facturación: 72 facturas (cadena virtual incluida)
+-- 5.6 Facturación: 360 facturas (incluye el canal en línea)
 -- ---------------------------------------------------------------
 
 IF NOT EXISTS (SELECT 1 FROM dbo.Bill)
@@ -2532,6 +2605,7 @@ BEGIN
     DECLARE @billEmployee INT;
     DECLARE @billShift INT;
     DECLARE @billPerson INT;
+    DECLARE @billUserId INT;
     DECLARE @billVariantA INT;
     DECLARE @billVariantB INT;
     DECLARE @billQtyA INT;
@@ -2547,40 +2621,62 @@ BEGIN
     DECLARE @billDetailId INT;
     DECLARE @billCard INT;
     DECLARE @billDirection INT;
-    DECLARE @vTotal INT = (SELECT COUNT(*) FROM dbo.ClotheVariant);
+    DECLARE @vTotal INT = (SELECT COUNT(*) FROM #VariantPool);
+    DECLARE @physicalCount INT = (SELECT COUNT(*) FROM #PhysicalStorePool);
+    DECLARE @virtualStore INT = (SELECT MIN(StoreId) FROM #StorePool WHERE IsVirtual = 1);
+    DECLARE @physicalIndex INT;
+    DECLARE @physicalCursor INT = 0;
 
     DECLARE @variantList TABLE (n INT PRIMARY KEY, VariantId INT NOT NULL, Price DECIMAL(18,2) NOT NULL);
     INSERT INTO @variantList (n, VariantId, Price)
-    SELECT ROW_NUMBER() OVER (ORDER BY cv.Id),
-           cv.Id,
-           ISNULL(cv.PriceOverride, c.BasePrice)
-    FROM dbo.ClotheVariant cv
-    JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id;
+    SELECT n, VariantId, Price FROM #VariantPool;
 
     WHILE @bill <= 360
     BEGIN
-        -- 40% de la venta es en línea (tienda virtual); el resto se reparte entre las físicas.
-        -- Las tiendas 6 y 9 venden menos a propósito para que el panel muestre tiendas en pérdida.
-        SET @billStore = CASE (@bill % 12)
-                              WHEN 0 THEN 3 WHEN 1 THEN 3 WHEN 2 THEN 3
-                              WHEN 3 THEN 1 WHEN 4 THEN 2 WHEN 5 THEN 4 WHEN 6 THEN 5
-                              WHEN 7 THEN 6 WHEN 8 THEN 7 WHEN 9 THEN 8 WHEN 10 THEN 9
-                              ELSE 1 END;
+        -- 25% de la venta es en línea (tienda virtual); el resto rota entre las físicas.
+        -- El cursor de tiendas avanza solo con las ventas físicas: así el reparto no se
+        -- correlaciona con el módulo que elige el canal (si no, hay tiendas que nunca venden).
+        -- Las dos últimas tiendas físicas venden menos a propósito para que el panel
+        -- muestre tiendas en pérdida junto a las que ganan.
+        IF @bill % 4 = 0
+            SET @billStore = @virtualStore;
+        ELSE
+        BEGIN
+            SET @physicalCursor = (@physicalCursor % @physicalCount) + 1;
+            SET @physicalIndex = @physicalCursor;
 
-        IF @billStore IN (6, 9) AND @bill % 5 NOT IN (0, 1)
-            SET @billStore = CASE @billStore WHEN 6 THEN 5 ELSE 8 END;
+            IF @physicalCursor >= @physicalCount - 1 AND @bill % 5 <> 0
+                SET @physicalIndex = 1;
 
-        SET @billChannel = CASE WHEN @billStore = 3 THEN 'ONLINE' ELSE 'INSTORE' END;
+            SET @billStore = (SELECT StoreId FROM #PhysicalStorePool WHERE n = @physicalIndex);
+        END
+
+        SET @billChannel = CASE WHEN @billStore = @virtualStore THEN 'ONLINE' ELSE 'INSTORE' END;
+
+        -- Cajero de la misma área de la tienda que vende (si no hubiera, el jefe de esa tienda).
         SET @billEmployee = CASE WHEN @billChannel = 'ONLINE' THEN NULL
-                                 WHEN @billStore <= 3 THEN 8
-                                 WHEN @billStore <= 6 THEN 13
-                                 ELSE 18 END;
+                                 ELSE COALESCE(
+                                     (SELECT TOP 1 e.Id
+                                      FROM dbo.Employee e
+                                      JOIN dbo.PositionHistorial ph ON ph.Employee_Id = e.Id AND ph.LastDate IS NULL
+                                      JOIN dbo.Position pos ON pos.Id = ph.Position_Id
+                                      JOIN dbo.Role rl ON rl.Id = pos.Role_Id
+                                      WHERE rl.Name = N'Cashier'
+                                        AND ph.Store_Id IN (SELECT s2.Id FROM dbo.Store s2
+                                                            WHERE s2.WorkArea_Id = (SELECT s3.WorkArea_Id FROM dbo.Store s3 WHERE s3.Id = @billStore))
+                                      ORDER BY e.Id),
+                                     (SELECT TOP 1 ph2.Employee_Id
+                                      FROM dbo.PositionHistorial ph2
+                                      WHERE ph2.Store_Id = @billStore AND ph2.LastDate IS NULL
+                                      ORDER BY ph2.Employee_Id)) END;
         SET @billShift = CASE WHEN @billChannel = 'ONLINE' THEN NULL ELSE
                                  (SELECT MIN(cs.Id)
                                   FROM dbo.CashShift cs
                                   JOIN dbo.CashRegister cr ON cr.Id = cs.CashRegister_Id
                                   WHERE cr.Store_Id = @billStore) END;
-        SET @billPerson = 21 + (@bill % 5);
+        SET @billPerson = (SELECT PersonId FROM #CustomerPool
+                           WHERE n = ((@bill - 1) % (SELECT COUNT(*) FROM #CustomerPool)) + 1);
+        SET @billUserId = (SELECT UserId FROM #CustomerPool WHERE PersonId = @billPerson);
         SET @billDate = DATEADD(day, -((@bill * 7) % 170), SYSUTCDATETIME());
         SET @billStatus = CASE WHEN @bill % 19 = 0 THEN 'CANCELLED'
                                WHEN @bill % 13 = 0 THEN 'PENDING'
@@ -2598,7 +2694,17 @@ BEGIN
         SET @billSub = (@billQtyA * @billPriceA) + (@billQtyB * @billPriceB);
         SET @billTax = ROUND(@billSub * 0.15, 2);
         SET @billShip = CASE WHEN @billChannel = 'ONLINE' THEN 60.00 ELSE 0.00 END;
-        SET @billCoupon = CASE WHEN @bill % 7 = 0 THEN 100.00 ELSE 0.00 END;
+        -- El cupón solo se aplica si el cliente lo tiene asignado, la factura está cobrada
+        -- y el cupón sigue vigente: una factura anulada o pendiente no lo consume.
+        SET @billCoupon = CASE WHEN @bill % 7 = 0
+                                AND @billStatus IN ('PAID', 'SHIPPED', 'DELIVERED')
+                                AND EXISTS (SELECT 1
+                                            FROM dbo.UserCoupon uc
+                                            JOIN dbo.Coupons cp ON cp.Id = uc.Coupons_Id
+                                            WHERE uc.User_Id = @billUserId AND uc.Active = 1
+                                              AND cp.Code = N'REGALO100' AND cp.Active = 1
+                                              AND CAST(SYSUTCDATETIME() AS DATE) BETWEEN CAST(cp.StartDate AS DATE) AND CAST(cp.FinishDate AS DATE))
+                               THEN 100.00 ELSE 0.00 END;
 
         INSERT INTO dbo.Bill (BillCode, Person_Id, Store_Id, Employee_Id, Channel, Status, CashShift_Id,
                               SubTotal, DiscountTotal, CouponTotal, TaxTotal, ShippingTotal, Total, RegistrationDate)
@@ -2646,11 +2752,11 @@ BEGIN
             IF @billCoupon > 0
             BEGIN
                 INSERT INTO dbo.Bill_has_Coupons (Bill_Id, Coupons_Id, AppliedAmount)
-                VALUES (@billId, 11 + (@bill % 5), 100.00);
+                VALUES (@billId, (SELECT Id FROM dbo.Coupons WHERE Code = N'REGALO100'), @billCoupon);
             END
         END
 
-        IF @billChannel = 'ONLINE'
+        IF @billChannel = 'ONLINE' AND @billStatus <> 'CANCELLED'
         BEGIN
             SET @billDirection = (SELECT MIN(d.Id) FROM dbo.Directions d WHERE d.Person_Id = @billPerson);
 
@@ -2687,25 +2793,48 @@ BEGIN
     FROM dbo.BillDetails bd
     JOIN dbo.Bill b ON b.Id = bd.Bill_Id;
 
-    -- Traspasos entre tiendas
+    -- Traspasos entre tiendas (origen y destino nunca coinciden)
     INSERT INTO dbo.StockMovement (MovementType, ClotheVariant_Id, Quantity, FromStore_Id, ToStore_Id, Reason, Employee_Id, RegistrationDate)
     SELECT 'TRANSFER',
-           ((m.n * 13) % 96) + 1,
+           vp.VariantId,
            (m.n % 5) + 2,
-           ((m.n - 1) % 9) + 1,
-           ((m.n + 3) % 9) + 1,
+           origen.StoreId,
+           destino.StoreId,
            N'Traspaso entre tiendas',
-           6 + ((m.n % 3) * 5),
+           resp.Employee_Id,
            DATEADD(day, -(m.n * 3), SYSUTCDATETIME())
     FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
           FROM sys.all_objects) m
-    WHERE m.n <= 12;
+    CROSS APPLY (SELECT VariantId FROM #VariantPool
+                 WHERE n = ((m.n * 13) % (SELECT COUNT(*) FROM #VariantPool)) + 1) vp
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((m.n - 1) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) origen
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((m.n + 2) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) destino
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = origen.StoreId AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) resp
+    WHERE m.n <= 12 AND origen.StoreId <> destino.StoreId;
 
     -- Ajustes de inventario (merma)
     INSERT INTO dbo.StockMovement (MovementType, ClotheVariant_Id, Quantity, FromStore_Id, Reason, Employee_Id, RegistrationDate)
-    SELECT 'ADJUST', ((a.n * 7) % 96) + 1, (a.n % 3) + 1, ((a.n - 1) % 9) + 1,
-           N'Merma detectada en conteo', 7, DATEADD(day, -(a.n * 4), SYSUTCDATETIME())
+    SELECT 'ADJUST',
+           vp.VariantId,
+           (a.n % 3) + 1,
+           origen.StoreId,
+           N'Merma detectada en conteo',
+           resp.Employee_Id,
+           DATEADD(day, -(a.n * 4), SYSUTCDATETIME())
     FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) a
+    CROSS APPLY (SELECT VariantId FROM #VariantPool
+                 WHERE n = ((a.n * 7) % (SELECT COUNT(*) FROM #VariantPool)) + 1) vp
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((a.n - 1) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) origen
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = origen.StoreId AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) resp
     WHERE a.n <= 8;
 END
 GO
@@ -2716,19 +2845,33 @@ BEGIN
                                           RequestedByEmployee_Id, RespondedByEmployee_Id, Status, RequestNote,
                                           ResponseNote, RequestedAt, RespondedAt)
     SELECT CONCAT(N'TR-2026-', RIGHT(N'0000' + CAST(r.n AS NVARCHAR(4)), 4)),
-           ((r.n * 11) % 96) + 1,
+           vp.VariantId,
            (r.n % 4) + 1,
-           ((r.n + 2) % 9) + 1,
-           ((r.n - 1) % 9) + 1,
-           7,
-           CASE WHEN r.n % 3 = 0 THEN NULL ELSE 12 END,
+           entrega.StoreId,
+           pide.StoreId,
+           req.Employee_Id,
+           CASE WHEN r.n % 3 = 0 THEN NULL ELSE resp.Employee_Id END,
            CASE WHEN r.n % 3 = 0 THEN 'PENDING' WHEN r.n % 5 = 0 THEN 'REJECTED' WHEN r.n % 7 = 0 THEN 'CANCELLED' ELSE 'APPROVED' END,
            N'Falta producto para la venta',
            CASE WHEN r.n % 5 = 0 THEN N'Sin existencias suficientes' ELSE NULL END,
            DATEADD(day, -(r.n * 2), SYSUTCDATETIME()),
            CASE WHEN r.n % 3 = 0 THEN NULL ELSE DATEADD(day, -(r.n * 2) + 1, SYSUTCDATETIME()) END
     FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) r
-    WHERE r.n <= 30 AND ((r.n + 2) % 9) <> ((r.n - 1) % 9);
+    CROSS APPLY (SELECT VariantId FROM #VariantPool
+                 WHERE n = ((r.n * 11) % (SELECT COUNT(*) FROM #VariantPool)) + 1) vp
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((r.n + 2) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) entrega
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((r.n - 1) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) pide
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = pide.StoreId AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) req
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = entrega.StoreId AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) resp
+    WHERE r.n <= 30 AND entrega.StoreId <> pide.StoreId;
 END
 GO
 
@@ -2748,10 +2891,12 @@ IF NOT EXISTS (SELECT 1 FROM dbo.CartDetail)
 BEGIN
     INSERT INTO dbo.CartDetail (Cart_Id, ClotheVariant_Id, Quantity)
     SELECT c.Id,
-           ((c.Id * 17 + k.n * 5) % 96) + 1,
+           vp.VariantId,
            (k.n % 3) + 1
     FROM dbo.Cart c
-    CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3) k;
+    CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3) k
+    CROSS APPLY (SELECT VariantId FROM #VariantPool
+                 WHERE n = ((c.Id * 17 + k.n * 5) % (SELECT COUNT(*) FROM #VariantPool)) + 1) vp;
 END
 GO
 
@@ -2762,13 +2907,19 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.Expense)
 BEGIN
     INSERT INTO dbo.Expense (Store_Id, ExpenseCategory_Id, Amount, ExpenseDate, Description, Employee_Id)
-    SELECT ((e.n - 1) % 9) + 1,
-           ((e.n - 1) % 15) + 1,
+    SELECT tienda.StoreId,
+           ((e.n - 1) % (SELECT COUNT(*) FROM dbo.ExpenseCategory)) + 1,
            800 + ((e.n * 137) % 4200),
            DATEADD(day, -(e.n * 4), CAST(SYSUTCDATETIME() AS DATE)),
            N'Gasto operativo del periodo',
-           CASE WHEN ((e.n - 1) % 9) + 1 <= 3 THEN 6 WHEN ((e.n - 1) % 9) + 1 <= 6 THEN 11 ELSE 16 END
+           resp.Employee_Id
     FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) e
+    CROSS APPLY (SELECT StoreId FROM #PhysicalStorePool
+                 WHERE n = ((e.n - 1) % (SELECT COUNT(*) FROM #PhysicalStorePool)) + 1) tienda
+    OUTER APPLY (SELECT TOP 1 ph.Employee_Id
+                 FROM dbo.PositionHistorial ph
+                 WHERE ph.Store_Id = tienda.StoreId AND ph.LastDate IS NULL AND ph.Active = 1
+                 ORDER BY ph.Employee_Id) resp
     WHERE e.n <= 45;
 END
 GO
@@ -2781,12 +2932,17 @@ IF NOT EXISTS (SELECT 1 FROM dbo.UserClothes)
 BEGIN
     INSERT INTO dbo.UserClothes (User_Id, ClotheVariant_Id, ClotheType_Id, Name, Origin)
     SELECT u.Id,
-           ((u.Id * 9 + k.n * 7) % 96) + 1,
-           ((k.n - 1) % 15) + 1,
+           vp.VariantId,
+           (SELECT c.ClotheType_Id
+            FROM dbo.ClotheVariant cv
+            JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id
+            WHERE cv.Id = vp.VariantId),
            CONCAT(N'Prenda del cliente ', u.Id, N'-', k.n),
            'PURCHASED'
     FROM dbo.[User] u
-    CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3) k;
+    CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3) k
+    CROSS APPLY (SELECT VariantId FROM #VariantPool
+                 WHERE n = ((u.Id * 9 + k.n * 7) % (SELECT COUNT(*) FROM #VariantPool)) + 1) vp;
 END
 GO
 
@@ -3474,7 +3630,8 @@ END
 GO
 
 -- aceptar o rechazar una solicitud de traspaso.
--- @ResultCode: 0 = aprobada, 1 = rechazada, 2 = no existe, 3 = ya resuelta, 4 = stock insuficiente.
+-- @ResultCode: 0 = aprobada, 1 = rechazada, 2 = no existe, 3 = ya resuelta,
+--              4 = stock insuficiente, 5 = la tienda destino no tiene cubículos.
 CREATE OR ALTER PROCEDURE dbo.usp_RespondStockTransfer
     @RequestId INT,
     @Accept BIT,
@@ -3512,6 +3669,21 @@ BEGIN
         RETURN;
     END
 
+    -- El cubículo destino se resuelve ANTES de mover stock: si la tienda no tiene
+    -- dónde recibir, no se descuenta nada.
+    DECLARE @destCubicle INT =
+        (SELECT TOP 1 cu.Id
+         FROM dbo.Cubicle cu
+         JOIN dbo.Rack r ON r.Id = cu.Rack_Id
+         WHERE r.Store_Id = @toStore AND cu.Active = 1
+         ORDER BY cu.Id);
+
+    IF @destCubicle IS NULL
+    BEGIN
+        SET @ResultCode = 5;
+        RETURN;
+    END
+
     DECLARE @available INT =
         (SELECT ISNULL(SUM(cic.Quantity), 0)
          FROM dbo.ClothesInCubicle cic
@@ -3526,6 +3698,7 @@ BEGIN
     END
 
     DECLARE @remaining INT = @quantity;
+    DECLARE @moved INT = 0;
     DECLARE @cubicleId INT, @cubicleQty INT, @take INT;
 
     WHILE @remaining > 0
@@ -3547,17 +3720,30 @@ BEGIN
         SET Quantity = Quantity - @take, UpdatedAt = SYSUTCDATETIME()
         WHERE Cubicle_Id = @cubicleId AND ClotheVariant_Id = @variantId;
 
+        SET @moved = @moved + @take;
         SET @remaining = @remaining - @take;
     END
 
-    DECLARE @destCubicle INT =
-        (SELECT TOP 1 cu.Id
-         FROM dbo.Cubicle cu
-         JOIN dbo.Rack r ON r.Id = cu.Rack_Id
-         WHERE r.Store_Id = @toStore AND cu.Active = 1
-         ORDER BY cu.Id);
+    -- Salvaguarda: si otra venta consumió el stock entre la validación y el descuento,
+    -- se devuelve lo ya descontado y la solicitud queda pendiente.
+    IF @remaining > 0
+    BEGIN
+        DECLARE @refundCubicle INT =
+            (SELECT TOP 1 cic.Cubicle_Id
+             FROM dbo.ClothesInCubicle cic
+             JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
+             JOIN dbo.Rack r     ON r.Id = cu.Rack_Id
+             WHERE r.Store_Id = @fromStore AND cic.ClotheVariant_Id = @variantId
+             ORDER BY cic.Cubicle_Id);
 
-    IF @destCubicle IS NULL RETURN;
+        IF @refundCubicle IS NOT NULL AND @moved > 0
+            UPDATE dbo.ClothesInCubicle
+            SET Quantity = Quantity + @moved, UpdatedAt = SYSUTCDATETIME()
+            WHERE Cubicle_Id = @refundCubicle AND ClotheVariant_Id = @variantId;
+
+        SET @ResultCode = 4;
+        RETURN;
+    END
 
     IF EXISTS (SELECT 1 FROM dbo.ClothesInCubicle WHERE Cubicle_Id = @destCubicle AND ClotheVariant_Id = @variantId)
         UPDATE dbo.ClothesInCubicle
@@ -3583,7 +3769,8 @@ GO
 
 -- marcar entrada o salida del día.
 -- @Kind: IN = llegada, OUT = salida.
--- @ResultCode: 0 = marcado, 1 = no hay marcaje de entrada, 2 = ya marcó la entrada, 3 = empleado sin tienda.
+-- @ResultCode: 0 = marcado, 1 = no hay marcaje de entrada, 2 = ya estaba marcado,
+--              3 = empleado sin tienda, 6 = @Kind inválido.
 CREATE OR ALTER PROCEDURE dbo.usp_RegisterAttendance
     @EmployeeId INT,
     @StoreId INT = NULL,
@@ -3593,6 +3780,14 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET @ResultCode = 3;
+
+    SET @Kind = UPPER(LTRIM(RTRIM(@Kind)));
+
+    IF @Kind NOT IN ('IN', 'OUT')
+    BEGIN
+        SET @ResultCode = 6;
+        RETURN;
+    END
 
     DECLARE @today DATE = CAST(SYSUTCDATETIME() AS DATE);
     DECLARE @store INT = @StoreId;
@@ -3622,6 +3817,14 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.Attendance WHERE Employee_Id = @EmployeeId AND WorkDate = @today)
     BEGIN
         SET @ResultCode = 1;
+        RETURN;
+    END
+
+    -- No se pisa una salida ya registrada (evita que un doble clic mueva la hora).
+    IF EXISTS (SELECT 1 FROM dbo.Attendance
+               WHERE Employee_Id = @EmployeeId AND WorkDate = @today AND CheckOut IS NOT NULL)
+    BEGIN
+        SET @ResultCode = 2;
         RETURN;
     END
 
