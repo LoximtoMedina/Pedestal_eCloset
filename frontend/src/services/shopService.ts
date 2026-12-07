@@ -209,3 +209,24 @@ export function previewCheckout(payload: CheckoutRequest) {
 export function checkout(payload: CheckoutRequest) {
   return apiPost<BillSummary>('/api/shop/checkout', payload);
 }
+
+/* ---------------------------- Cupones ----------------------------------- */
+
+// Cupón vigente del cliente para el selector del checkout (AvailableCouponDto).
+export interface AvailableCoupon {
+  id: number;
+  name: string;
+  code: string;
+  discountKind: string;
+  percentage: number | null;
+  amount: number | null;
+  startDate: string;
+  finishDate: string;
+  minPurchaseAmount: number;
+  usesLeft: number | null;
+}
+
+// Cupones que el cliente puede usar en este momento (usp_UserCoupons).
+export function listAvailableCoupons() {
+  return apiGet<AvailableCoupon[]>('/api/shop/coupons');
+}

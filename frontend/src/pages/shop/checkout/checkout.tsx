@@ -24,7 +24,9 @@ import {
 import { useCart, type CartLine } from "../../../context/CartContext";
 import {
   checkout,
+  listAvailableCoupons,
   previewCheckout,
+  type AvailableCoupon,
   type BillSummary,
   type CheckoutPreview,
 } from "../../../services/shopService";
@@ -440,9 +442,11 @@ function Checkout() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [cardId, setCardId] = useState<number | null>(null);
 
-  // cupón escrito y cupón aplicado (el aplicado es el que viaja al backend)
+  // cupón elegido y cupón aplicado (el aplicado es el que viaja al backend)
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState("");
+  // cupones vigentes del cliente para el selector
+  const [coupons, setCoupons] = useState<AvailableCoupon[]>([]);
 
   // formularios para agregar dirección o tarjeta
   const [addressFormOpen, setAddressFormOpen] = useState(false);
@@ -475,11 +479,12 @@ function Checkout() {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([listAddresses(), listCards()])
-      .then(([nextAddresses, nextCards]) => {
+    Promise.all([listAddresses(), listCards(), listAvailableCoupons().catch(() => [])])
+      .then(([nextAddresses, nextCards, nextCoupons]) => {
         if (cancelled) return;
         setAddresses(nextAddresses);
         setCards(nextCards);
+        setCoupons(nextCoupons);
         setLoadError(null);
       })
       .catch((caught: unknown) => {
@@ -816,13 +821,28 @@ function Checkout() {
                 subtitle="Si tienes un cupón, aplícalo antes de confirmar."
               >
                 <div className="field-row">
-                  <Field
-                    id="cupon"
-                    label="Cupón"
-                    placeholder="Escribe tu código"
-                    value={couponInput}
-                    onChange={(event) => setCouponInput(event.target.value)}
-                  />
+                  {/* combobox con los cupones vigentes del cliente */}
+                  <div className="field">
+                    <label htmlFor="cupon">Cupón</label>
+                    <select
+                      id="cupon"
+                      value={couponInput}
+                      onChange={(event) => setCouponInput(event.target.value)}
+                    >
+                      <option value="">Sin cupón</option>
+                      {coupons.map((item) => (
+                        <option key={item.id} value={item.code}>
+                          {item.name} ({item.code})
+                          {item.usesLeft === null ? "" : ` · ${item.usesLeft} usos`}
+                        </option>
+                      ))}
+                    </select>
+                    {coupons.length === 0 && (
+                      <small className="checkout-hint">
+                        No tienes cupones disponibles por ahora.
+                      </small>
+                    )}
+                  </div>
                 </div>
 
                 <div className="checkout-subform__actions">
