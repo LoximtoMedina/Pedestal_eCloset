@@ -12,7 +12,7 @@ public enum DataScope
     /// <summary>AreaManager: las tiendas de su área.</summary>
     Area,
 
-    /// <summary>StoreSupervisor y Staff: solo su tienda.</summary>
+    /// <summary>StoreSupervisor y el personal de tienda: solo su tienda.</summary>
     Store,
 
     /// <summary>Customer: solo sus propios registros.</summary>
@@ -25,6 +25,10 @@ public enum DataScope
 /// </summary>
 public sealed record ScopeFilter(DataScope Scope, int? AccountId, int? StoreId, int? AreaId)
 {
+    /// <summary>Personal de tienda (además del supervisor): todos trabajan en una sola tienda.</summary>
+    public static readonly string[] StoreStaffRoles =
+        ["InventoryManager", "Cashier", "ImageConsultant", "Cleaner"];
+
     /// <summary>Construye el filtro a partir de los roles y claims del token.</summary>
     public static ScopeFilter From(ClaimsPrincipal user)
     {
@@ -34,7 +38,7 @@ public sealed record ScopeFilter(DataScope Scope, int? AccountId, int? StoreId, 
             ? DataScope.Global
             : roles.Contains("AreaManager")
                 ? DataScope.Area
-                : roles.Contains("StoreSupervisor") || roles.Contains("Staff")
+                : roles.Contains("StoreSupervisor") || StoreStaffRoles.Any(roles.Contains)
                     ? DataScope.Store
                     : DataScope.Self;
 

@@ -786,7 +786,7 @@ public sealed class PosService
         var roles = GetRoles(user);
         var tokenStoreId = GetClaimInt(user, "storeId");
 
-        if (roles.Contains("Admin") || roles.Contains("National Manager"))
+        if (roles.Contains("Admin") || roles.Contains("NationalManager"))
             return (true, requestedStoreId ?? tokenStoreId, null);
 
         if (roles.Contains("AreaManager"))
@@ -809,7 +809,7 @@ public sealed class PosService
     private static bool HasStoreAccess(ClaimsPrincipal user, int targetStoreId)
     {
         var roles = GetRoles(user);
-        if (roles.Contains("Admin") || roles.Contains("National Manager") || roles.Contains("AreaManager"))
+        if (roles.Contains("Admin") || roles.Contains("NationalManager") || roles.Contains("AreaManager"))
             return true;
 
         var tokenStoreId = GetClaimInt(user, "storeId");
@@ -820,7 +820,7 @@ public sealed class PosService
     {
         var roles = GetRoles(user);
         return roles.Contains("StoreSupervisor") || roles.Contains("AreaManager") ||
-               roles.Contains("National Manager") || roles.Contains("Admin");
+               roles.Contains("NationalManager") || roles.Contains("Admin");
     }
 
     private static HashSet<string> GetRoles(ClaimsPrincipal user) =>

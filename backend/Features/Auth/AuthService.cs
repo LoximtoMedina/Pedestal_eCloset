@@ -445,7 +445,8 @@ public sealed class AuthService
         if (roles.Contains("Admin")) return "/admin/roles";
         if (roles.Contains("NationalManager")) return "/dashboards/national";
         if (roles.Contains("AreaManager")) return "/dashboards/area";
-        if (roles.Contains("StoreSupervisor") || roles.Contains("Staff")) return "/pos";
+        if (roles.Contains("StoreSupervisor") || Pedestal.Api.Rules.ScopeFilter.StoreStaffRoles.Any(roles.Contains))
+            return "/pos";
         return "/shop/catalog";
     }
 }
