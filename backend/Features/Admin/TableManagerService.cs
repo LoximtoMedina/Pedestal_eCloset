@@ -147,6 +147,57 @@ public sealed class TableManagerService
         });
     }
 
+    /// <summary>
+    /// Opciones de una columna que es llave foránea: las filas existentes de la
+    /// tabla referenciada, para elegirlas en el formulario en vez de escribir el id.
+    /// </summary>
+    public async Task<ServiceResult<List<TableOptionDto>>> GetColumnOptionsAsync(
+        string table,
+        string column,
+        CancellationToken ct = default)
+    {
+        if (LabelOf(table) is null)
+            return ServiceResult<List<TableOptionDto>>.Fail(404, "Tabla no disponible", "La tabla solicitada no está en el gestor.");
+
+        var connection = await OpenAsync(ct);
+        var columns = await LoadColumnsAsync(connection, table, ct);
+        var target = columns.FirstOrDefault(item => string.Equals(item.Name, column, StringComparison.OrdinalIgnoreCase));
+
+        if (target?.ReferencesTable is null || target.ReferencesColumn is null)
+            return ServiceResult<List<TableOptionDto>>.Fail(400, "No es llave foránea", "La columna no referencia a otra tabla.");
+
+        var referenced = await LoadColumnsAsync(connection, target.ReferencesTable, ct);
+        var primaryKey = referenced.FirstOrDefault(item => item.IsPrimaryKey);
+
+        if (primaryKey is null)
+            return ServiceResult<List<TableOptionDto>>.Fail(409, "Sin clave primaria", "La tabla referenciada no tiene una clave simple.");
+
+        // etiqueta legible: la primera columna de texto de la tabla referenciada
+        var display = referenced.FirstOrDefault(item =>
+            !item.IsPrimaryKey && item.DataType is "nvarchar" or "varchar" or "char" or "nchar")
+            ?? primaryKey;
+
+        var options = new List<TableOptionDto>();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = display.Name == primaryKey.Name
+            ? $"SELECT TOP 500 [{primaryKey.Name}] FROM [{target.ReferencesTable}] ORDER BY [{primaryKey.Name}]"
+            : $"SELECT TOP 500 [{primaryKey.Name}], [{display.Name}] FROM [{target.ReferencesTable}] ORDER BY [{display.Name}]";
+
+        using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var value = ToText(reader.GetValue(0)) ?? string.Empty;
+            options.Add(new TableOptionDto
+            {
+                Value = value,
+                Label = reader.FieldCount > 1 ? ToText(reader.GetValue(1)) ?? value : value
+            });
+        }
+
+        return ServiceResult<List<TableOptionDto>>.Ok(options);
+    }
+
     // ------------------------------------------------------------------
     // Altas, cambios y bajas
     // ------------------------------------------------------------------
@@ -307,6 +358,7 @@ public sealed class TableManagerService
         CancellationToken ct)
     {
         var primaryKeys = await LoadPrimaryKeysAsync(connection, table, ct);
+        var foreignKeys = await LoadForeignKeysAsync(connection, table, ct);
         var columns = new List<TableColumnDto>();
 
         using var command = connection.CreateCommand();
@@ -323,6 +375,8 @@ public sealed class TableManagerService
         while (await reader.ReadAsync(ct))
         {
             var name = reader.GetString(0);
+            var reference = foreignKeys.TryGetValue(name, out var found) ? found : (null, null);
+
             columns.Add(new TableColumnDto
             {
                 Name = name,
@@ -330,11 +384,42 @@ public sealed class TableManagerService
                 Nullable = reader.GetString(2).Equals("YES", StringComparison.OrdinalIgnoreCase),
                 MaxLength = await reader.IsDBNullAsync(3, ct) ? null : Convert.ToInt32(reader.GetValue(3)),
                 IsIdentity = !await reader.IsDBNullAsync(4, ct) && Convert.ToInt32(reader.GetValue(4)) == 1,
-                IsPrimaryKey = primaryKeys.Contains(name, StringComparer.OrdinalIgnoreCase)
+                IsPrimaryKey = primaryKeys.Contains(name, StringComparer.OrdinalIgnoreCase),
+                ReferencesTable = reference.Item1,
+                ReferencesColumn = reference.Item2
             });
         }
 
         return columns;
+    }
+
+    // Llaves foráneas de la tabla: columna local → tabla y columna referenciadas.
+    private static async Task<Dictionary<string, (string? Table, string? Column)>> LoadForeignKeysAsync(
+        DbConnection connection,
+        string table,
+        CancellationToken ct)
+    {
+        var keys = new Dictionary<string, (string? Table, string? Column)>(StringComparer.OrdinalIgnoreCase);
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT kcu.COLUMN_NAME, ccu.TABLE_NAME, ccu.COLUMN_NAME
+            FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
+            INNER JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS rc
+                ON rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+            INNER JOIN INFORMATION_SCHEMA.CONSTRAINT_COLUMN_USAGE ccu
+                ON ccu.CONSTRAINT_NAME = rc.UNIQUE_CONSTRAINT_NAME
+            WHERE kcu.TABLE_NAME = @table
+            """;
+        AddParameter(command, "@table", table);
+
+        using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            keys[reader.GetString(0)] = (reader.GetString(1), reader.GetString(2));
+        }
+
+        return keys;
     }
 
     private static async Task<HashSet<string>> LoadPrimaryKeysAsync(

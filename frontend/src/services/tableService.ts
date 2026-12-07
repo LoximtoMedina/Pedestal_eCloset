@@ -17,6 +17,15 @@ export interface TableColumn {
   isPrimaryKey: boolean;
   isIdentity: boolean;
   maxLength: number | null;
+  // tabla y columna referenciadas cuando la columna es llave foránea
+  referencesTable: string | null;
+  referencesColumn: string | null;
+}
+
+// Opción de un selector de llave foránea (TableOptionDto).
+export interface TableOption {
+  value: string;
+  label: string;
 }
 
 // Fila con los valores de cada columna en texto.
@@ -47,6 +56,10 @@ export function getTableRows(
   params: { page: number; pageSize: number; search?: string }
 ) {
   return apiGet<TableRowsPage>(`/api/admin/tables/${table}${buildQuery(params)}`);
+}
+
+export function getColumnOptions(table: string, column: string) {
+  return apiGet<TableOption[]>(`/api/admin/tables/${table}/options/${column}`);
 }
 
 export function insertRow(table: string, payload: TableRowPayload) {

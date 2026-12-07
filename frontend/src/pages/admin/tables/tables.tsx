@@ -33,12 +33,14 @@ import { useDashboardNavSections } from '../../../navigation/dashboardNavigation
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   deleteRow,
+  getColumnOptions,
   getTableRows,
   insertRow,
   listTables,
   updateRow,
   type TableCatalogItem,
   type TableColumn,
+  type TableOption,
   type TableRowsPage,
 } from '../../../services/tableService';
 import './tables.css';
@@ -79,6 +81,9 @@ function TablesManager() {
   const [draft, setDraft] = useState<RowDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [rowToDelete, setRowToDelete] = useState<string | null>(null);
+
+  // opciones de las columnas que son llave foránea, por nombre de columna
+  const [fkOptions, setFkOptions] = useState<Record<string, TableOption[]>>({});
 
   // catálogo de tablas disponibles
   useEffect(() => {
@@ -128,6 +133,46 @@ function TablesManager() {
   );
 
   const primaryKey = data?.columns.find((column) => column.isPrimaryKey) ?? null;
+
+  // carga las opciones de las llaves foráneas la primera vez que se abre el formulario
+  useEffect(() => {
+    if (!draft || !selected) return;
+
+    const pending = editableColumns.filter(
+      (column) => column.referencesTable && !fkOptions[column.name]
+    );
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+
+    Promise.all(
+      pending.map((column) =>
+        getColumnOptions(selected, column.name)
+          .then((options) => ({ name: column.name, options }))
+          .catch(() => ({ name: column.name, options: [] as TableOption[] }))
+      )
+    ).then((results) => {
+      if (cancelled) return;
+      setFkOptions((current) => {
+        const next = { ...current };
+        results.forEach((result) => {
+          next[result.name] = result.options;
+        });
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draft, selected, editableColumns, fkOptions]);
+
+  // cambia el valor de una columna del formulario abierto
+  const setDraftValue = (name: string, value: string) => {
+    setDraft((current) =>
+      current ? { ...current, values: { ...current.values, [name]: value } } : current
+    );
+  };
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   // abre el formulario vacío de la tabla elegida
@@ -401,22 +446,29 @@ function TablesManager() {
 
           <ScrollArea.Autosize mah={420}>
             <Stack gap="sm">
-              {editableColumns.map((column) => (
-                <TextInput
-                  key={column.name}
-                  label={`${column.name} (${column.dataType})`}
-                  description={column.nullable ? 'Opcional' : 'Obligatorio'}
-                  value={draft?.values[column.name] ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setDraft((current) =>
-                      current
-                        ? { ...current, values: { ...current.values, [column.name]: value } }
-                        : current
-                    );
-                  }}
-                />
-              ))}
+              {editableColumns.map((column) =>
+                // las llaves foráneas se eligen de las filas existentes
+                column.referencesTable ? (
+                  <Select
+                    key={column.name}
+                    label={`${column.name} → ${column.referencesTable}`}
+                    description={column.nullable ? 'Opcional' : 'Obligatorio'}
+                    data={fkOptions[column.name] ?? []}
+                    searchable
+                    clearable={column.nullable}
+                    value={draft?.values[column.name] || null}
+                    onChange={(value) => setDraftValue(column.name, value ?? '')}
+                  />
+                ) : (
+                  <TextInput
+                    key={column.name}
+                    label={`${column.name} (${column.dataType})`}
+                    description={column.nullable ? 'Opcional' : 'Obligatorio'}
+                    value={draft?.values[column.name] ?? ''}
+                    onChange={(event) => setDraftValue(column.name, event.currentTarget.value)}
+                  />
+                )
+              )}
             </Stack>
           </ScrollArea.Autosize>
 

@@ -17,6 +17,9 @@ public sealed class TableColumnDto
     public bool IsPrimaryKey { get; set; }
     public bool IsIdentity { get; set; }
     public int? MaxLength { get; set; }
+    /// <summary>Tabla referenciada cuando la columna es llave foránea.</summary>
+    public string? ReferencesTable { get; set; }
+    public string? ReferencesColumn { get; set; }
 }
 
 /// <summary>
@@ -32,6 +35,13 @@ public sealed class TableRowsDto
     public int Total { get; set; }
     public int Page { get; set; }
     public int PageSize { get; set; }
+}
+
+/// <summary>Opción de una llave foránea para el selector (TableOptionDto).</summary>
+public sealed class TableOptionDto
+{
+    public string Value { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
 }
 
 /// <summary>Valores de una fila para alta o edición (TableRowUpsertDto).</summary>

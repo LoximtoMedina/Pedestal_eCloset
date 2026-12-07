@@ -49,6 +49,20 @@ public sealed class TablesController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Opciones de una columna que es llave foránea (filas existentes de la tabla referenciada).</summary>
+    [HttpGet("{table}/options/{column}")]
+    [Authorize(Policy = PermissionCodes.SecurityRead)]
+    [ProducesResponseType(typeof(List<TableOptionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetOptions(
+        [FromRoute] string table,
+        [FromRoute] string column,
+        CancellationToken ct)
+    {
+        var result = await _tableManager.GetColumnOptionsAsync(table, column, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Inserta una fila con los valores enviados.</summary>
     [HttpPost("{table}")]
     [Authorize(Policy = PermissionCodes.SecurityCreate)]
