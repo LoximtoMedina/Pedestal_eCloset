@@ -128,7 +128,7 @@ const STATUS_FILTER_OPTIONS = ['Todos', 'Activos', 'Inactivos'];
 
 // Formatea el monto con separador de miles.
 const formatMoney = (value: number) =>
-  `$${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
+  `L ${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
 
 // Convierte lo que devuelve NumberInput a un número seguro.
 const toNumber = (value: string | number) =>

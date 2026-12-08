@@ -40,7 +40,7 @@ import './storeDashboard.css';
 
 // Los dashboards devuelven decimales; se muestran como moneda sin céntimos.
 const formatMoney = (value: number) =>
-  `$${Math.round(value).toLocaleString('es-HN')}`;
+  `L ${Math.round(value).toLocaleString('es-HN')}`;
 
 // Convierte 2026-11 (o 2026-11-01) en "Nov 2026" para las tablas.
 const formatMonth = (label: string) => {

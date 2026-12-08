@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Group, Loader, Progress, Table, Text, Title } from '@mantine/core';
+import { Alert, Badge, Group, Loader, Progress, Select, Table, Text, Title } from '@mantine/core';
 import WorkspaceSplitter, {
   type SplitterPaneConfig,
 } from '../../../components/workspaceSplitter/workspaceSplitter';
@@ -11,11 +11,12 @@ import {
   type AreaAvgProfitRow,
   type BalanceBreakdown,
 } from '../../../services/dashboardService';
+import { listAreas } from '../../../services/adminService';
 import './areaDashboard.css';
 
 // Los dashboards devuelven decimales; se muestran como moneda sin céntimos.
 const formatMoney = (value: number) =>
-  `$${Math.round(value).toLocaleString('es-HN')}`;
+  `L ${Math.round(value).toLocaleString('es-HN')}`;
 
 // Renderiza la vista de Dashboard de Área con los datos del alcance del usuario.
 function AreaDashboard() {
@@ -33,16 +34,43 @@ function AreaDashboard() {
 
   const [breakdown, setBreakdown] = useState<BalanceBreakdown | null>(null);
   const [areaProfits, setAreaProfits] = useState<AreaAvgProfitRow[]>([]);
+  const [areas, setAreas] = useState<{ value: string; label: string }[]>([]);
+  const [areaId, setAreaId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Áreas visibles: el jefe de área ve la suya; Admin/National eligen una.
   useEffect(() => {
+    let cancelled = false;
+
+    listAreas({ page: 1, pageSize: 100 })
+      .then((page) => {
+        if (cancelled) return;
+        const options = page.items
+          .filter((area) => area.active)
+          .map((area) => ({ value: String(area.id), label: area.name }));
+        setAreas(options);
+        setAreaId(options[0]?.value ?? '');
+        if (options.length === 0) setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!areaId) return;
+
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    // El backend resuelve el área del token; con Admin (sin área) devuelve todas.
-    Promise.all([getAreaBreakdown(undefined, range), listAreaAvgProfit()])
+    // El backend valida el alcance; aquí se manda el área elegida.
+    Promise.all([getAreaBreakdown(Number(areaId), range), listAreaAvgProfit(Number(areaId))])
       .then(([breakdownData, profitRows]) => {
         if (cancelled) return;
         setBreakdown(breakdownData);
@@ -63,7 +91,7 @@ function AreaDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [range]);
+  }, [areaId, range]);
 
   const rows = breakdown?.rows ?? [];
   const totalIncome = rows.reduce((total, row) => total + row.income, 0);
@@ -189,9 +217,22 @@ function AreaDashboard() {
                 Ingresos, egresos y utilidad de cada tienda del alcance.
               </Text>
             </div>
-            <Badge variant="outline" color="dark">
-              Últimos 6 meses
-            </Badge>
+            <Group gap="xs">
+              {areas.length > 1 && (
+                <Select
+                  data={areas}
+                  value={areaId}
+                  onChange={(value) => setAreaId(value ?? '')}
+                  allowDeselect={false}
+                  w={220}
+                  searchable
+                  aria-label="Área"
+                />
+              )}
+              <Badge variant="outline" color="dark">
+                Últimos 6 meses
+              </Badge>
+            </Group>
           </Group>
 
           {error && (

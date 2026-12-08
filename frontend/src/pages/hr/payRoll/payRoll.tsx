@@ -56,7 +56,7 @@ const STATUS_FILTER_OPTIONS = ['Todos', 'Pagadas', 'Pendientes'];
 
 // Formatea el monto con separador de miles.
 const formatMoney = (value: number) =>
-  `$${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
+  `L ${value.toLocaleString('es-HN', { minimumFractionDigits: 2 })}`;
 
 // El backend devuelve las fechas en ISO; la tabla solo muestra el día.
 const formatDate = (value: string | null) => (value ? value.slice(0, 10) : '—');

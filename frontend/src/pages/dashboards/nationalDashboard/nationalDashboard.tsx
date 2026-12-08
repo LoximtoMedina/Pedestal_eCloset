@@ -26,7 +26,7 @@ import './nationalDashboard.css';
    ========================================================================== */
 
 const formatMoney = (value: number) =>
-  `$${Math.round(value).toLocaleString('es-HN')}`;
+  `L ${Math.round(value).toLocaleString('es-HN')}`;
 
 // Convierte 2026-11 en "nov 2026" para la tabla del balance consolidado.
 const formatMonth = (label: string) => {
