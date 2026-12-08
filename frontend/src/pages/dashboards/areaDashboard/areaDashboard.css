@@ -15,6 +15,11 @@
   height: 100%;
 }
 
+/* Desplazamiento horizontal de las tablas en paneles angostos */
+.dashboardTableWrap {
+  overflow-x: auto;
+}
+
 /* Área visual donde se montará el componente de gráfico */
 .dashboardChartPlaceholder {
   min-height: 200px;

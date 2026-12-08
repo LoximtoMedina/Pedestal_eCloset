@@ -6,20 +6,16 @@ import WorkspaceSplitter, {
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import {
-  getAreaStoresBalance,
+  getAreaBreakdown,
   listAreaAvgProfit,
   type AreaAvgProfitRow,
-  type ChartPoint,
+  type BalanceBreakdown,
 } from '../../../services/dashboardService';
 import './areaDashboard.css';
 
 // Los dashboards devuelven decimales; se muestran como moneda sin céntimos.
 const formatMoney = (value: number) =>
   `$${Math.round(value).toLocaleString('es-HN')}`;
-
-// Suma una columna numérica de los puntos del balance.
-const sumBy = (points: ChartPoint[], key: 'income' | 'expenses' | 'profit') =>
-  points.reduce((total, point) => total + Number(point[key] ?? 0), 0);
 
 // Renderiza la vista de Dashboard de Área con los datos del alcance del usuario.
 function AreaDashboard() {
@@ -35,7 +31,7 @@ function AreaDashboard() {
     return { from: iso(from), to: iso(today) };
   }, []);
 
-  const [storesBalance, setStoresBalance] = useState<ChartPoint[]>([]);
+  const [breakdown, setBreakdown] = useState<BalanceBreakdown | null>(null);
   const [areaProfits, setAreaProfits] = useState<AreaAvgProfitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,10 +42,10 @@ function AreaDashboard() {
     setError(null);
 
     // El backend resuelve el área del token; con Admin (sin área) devuelve todas.
-    Promise.all([getAreaStoresBalance(undefined, undefined, range), listAreaAvgProfit()])
-      .then(([balanceRows, profitRows]) => {
+    Promise.all([getAreaBreakdown(undefined, range), listAreaAvgProfit()])
+      .then(([breakdownData, profitRows]) => {
         if (cancelled) return;
-        setStoresBalance(balanceRows);
+        setBreakdown(breakdownData);
         setAreaProfits(profitRows);
       })
       .catch((loadError: unknown) => {
@@ -69,9 +65,10 @@ function AreaDashboard() {
     };
   }, [range]);
 
-  const totalIncome = sumBy(storesBalance, 'income');
-  const totalExpenses = sumBy(storesBalance, 'expenses');
-  const totalProfit = sumBy(storesBalance, 'profit');
+  const rows = breakdown?.rows ?? [];
+  const totalIncome = rows.reduce((total, row) => total + row.income, 0);
+  const totalExpenses = rows.reduce((total, row) => total + row.expenses, 0);
+  const totalProfit = rows.reduce((total, row) => total + row.profit, 0);
   const margin = totalIncome > 0 ? (totalProfit / totalIncome) * 100 : 0;
   const bestArea = areaProfits[0];
 
@@ -214,30 +211,55 @@ function AreaDashboard() {
             </div>
           )}
 
+          {breakdown && rows.length > 0 && (
+            <div className="dashboardAlertCard">
+              <Text size="sm" fw={600}>
+                Tiendas frente al promedio: {formatMoney(breakdown.averageProfit)}
+              </Text>
+              <Group gap={6} mt={6}>
+                <Badge color="teal" variant="light">
+                  Sobre el promedio: {breakdown.aboveAverage}
+                </Badge>
+                <Badge color="gray" variant="light">
+                  En el promedio: {breakdown.atAverage}
+                </Badge>
+                <Badge color="red" variant="light">
+                  Bajo el promedio: {breakdown.belowAverage}
+                </Badge>
+              </Group>
+              <Text size="xs" c="dimmed" mt={6}>
+                {breakdown.profitCount} generan ganancia · {breakdown.lossCount} generan pérdida ·{' '}
+                {breakdown.breakEvenCount} en equilibrio.
+              </Text>
+            </div>
+          )}
+
           {loading ? (
             <Loader size="sm" mt="md" />
-          ) : storesBalance.length === 0 ? (
+          ) : rows.length === 0 ? (
             <Text size="sm" c="dimmed" mt="md">
               Sin movimientos en el periodo.
             </Text>
           ) : (
-            <Table striped highlightOnHover mt="md">
+            <div className="dashboardTableWrap">
+              <Table striped highlightOnHover mt="md">
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Tienda / Área</Table.Th>
+                  <Table.Th>Tienda</Table.Th>
                   <Table.Th>Ingresos</Table.Th>
                   <Table.Th>Egresos</Table.Th>
                   <Table.Th>Utilidad</Table.Th>
                   <Table.Th>Margen</Table.Th>
+                  <Table.Th>Resultado</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {storesBalance.map((row) => {
+                {rows.map((row) => {
                   const rowMargin =
                     row.income > 0 ? (row.profit / row.income) * 100 : 0;
                   return (
-                    <Table.Tr key={row.label}>
-                      <Table.Td>{row.label}</Table.Td>
+                    <Table.Tr key={`${row.id}-${row.name}`}>
+                      <Table.Td>{row.name}</Table.Td>
                       <Table.Td>{formatMoney(row.income)}</Table.Td>
                       <Table.Td>{formatMoney(row.expenses)}</Table.Td>
                       <Table.Td>{formatMoney(row.profit)}</Table.Td>
@@ -257,11 +279,30 @@ function AreaDashboard() {
                           </Text>
                         </Group>
                       </Table.Td>
+                      <Table.Td>
+                        <Badge
+                          variant="light"
+                          color={
+                            row.status === 'PROFIT'
+                              ? 'teal'
+                              : row.status === 'LOSS'
+                                ? 'red'
+                                : 'gray'
+                          }
+                        >
+                          {row.status === 'PROFIT'
+                            ? 'Ganancia'
+                            : row.status === 'LOSS'
+                              ? 'Pérdida'
+                              : 'Equilibrio'}
+                        </Badge>
+                      </Table.Td>
                     </Table.Tr>
                   );
                 })}
-              </Table.Tbody>
-            </Table>
+                </Table.Tbody>
+              </Table>
+            </div>
           )}
         </div>
       ),

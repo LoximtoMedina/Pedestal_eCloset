@@ -38,6 +38,16 @@ public sealed class NationalDashboardsController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Balance por área frente al promedio y conteo por resultado.</summary>
+    [HttpGet("breakdown")]
+    [ProducesResponseType(typeof(BalanceBreakdownDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetBreakdown([FromQuery] DateRangeQuery range, CancellationToken ct)
+    {
+        var result = await _dashboardsService.GetNationalBreakdownAsync(range, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Ranking nacional de áreas por ganancia promedio.</summary>
     [HttpGet("avg-profit")]
     [ProducesResponseType(typeof(List<NationalAreaAvgProfitRowDto>), StatusCodes.Status200OK)]

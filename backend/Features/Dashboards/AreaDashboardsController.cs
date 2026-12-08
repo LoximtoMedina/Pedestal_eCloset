@@ -43,6 +43,17 @@ public sealed class AreaDashboardsController : ControllerBase
         return this.ToActionResult(result);
     }
 
+    /// <summary>Balance por tienda frente al promedio y conteo por resultado.</summary>
+    [HttpGet("breakdown")]
+    [ProducesResponseType(typeof(BalanceBreakdownDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetBreakdown(
+        [FromQuery] int? areaId, [FromQuery] DateRangeQuery range, CancellationToken ct)
+    {
+        var result = await _dashboardsService.GetAreaBreakdownAsync(areaId, range, User, ct);
+        return this.ToActionResult(result);
+    }
+
     /// <summary>Ganancia promedio del área y por tienda.</summary>
     [HttpGet("avg-profit")]
     [ProducesResponseType(typeof(List<AreaAvgProfitRowDto>), StatusCodes.Status200OK)]

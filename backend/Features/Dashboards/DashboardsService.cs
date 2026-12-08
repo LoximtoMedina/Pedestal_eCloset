@@ -562,6 +562,55 @@ public sealed class DashboardsService
         return ServiceResult<List<ChartPointDto>>.Ok(items);
     }
 
+    /// <summary>
+    /// Balance por tienda del área frente al promedio, con el conteo de las que
+    /// generan ganancia, pérdida o equilibrio (vw_AreaStoreBalance).
+    /// </summary>
+    public async Task<ServiceResult<BalanceBreakdownDto>> GetAreaBreakdownAsync(
+        int? areaId, DateRangeQuery range, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolvedArea = ResolveArea(scope, areaId);
+        if (!resolvedArea.Ok)
+        {
+            return ServiceResult<BalanceBreakdownDto>.Fail(403, "Fuera de alcance", resolvedArea.Error!);
+        }
+
+        var query = _db.VwAreaStoreBalances.AsNoTracking().AsQueryable();
+
+        if (resolvedArea.AreaId.HasValue)
+        {
+            query = query.Where(row => row.WorkAreaId == resolvedArea.AreaId.Value);
+        }
+
+        if (range.From.HasValue)
+        {
+            query = query.Where(row => row.PeriodMonth >= range.From.Value);
+        }
+
+        if (range.To.HasValue)
+        {
+            query = query.Where(row => row.PeriodMonth <= range.To.Value);
+        }
+
+        // Una fila por tienda con los meses del rango sumados.
+        var rows = await query
+            .GroupBy(row => new { row.StoreId, row.StoreName })
+            .Select(group => new
+            {
+                Id = group.Key.StoreId ?? 0,
+                Name = group.Key.StoreName,
+                Income = group.Sum(row => row.Income),
+                Expenses = group.Sum(row => row.Expenses),
+                Profit = group.Sum(row => row.Profit ?? 0m)
+            })
+            .OrderBy(row => row.Name)
+            .ToListAsync(ct);
+
+        return ServiceResult<BalanceBreakdownDto>.Ok(BuildBreakdown(
+            rows.Select(row => (row.Id, row.Name, row.Income, row.Expenses, row.Profit))));
+    }
+
     /// <summary>Ganancia promedio del área y por tienda (vw_AreaAvgProfit).</summary>
     public async Task<ServiceResult<List<AreaAvgProfitRowDto>>> GetAreaAvgProfitAsync(
         int? areaId, ClaimsPrincipal user, CancellationToken ct = default)
@@ -633,6 +682,48 @@ public sealed class DashboardsService
             .ToListAsync(ct);
 
         return ServiceResult<List<ChartPointDto>>.Ok(items);
+    }
+
+    /// <summary>
+    /// Balance por área del período frente al promedio, con el conteo de las que
+    /// generan ganancia, pérdida o equilibrio (vw_AreaBalance).
+    /// </summary>
+    public async Task<ServiceResult<BalanceBreakdownDto>> GetNationalBreakdownAsync(
+        DateRangeQuery range, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        if (!RequireNational(user, out var error))
+        {
+            return ServiceResult<BalanceBreakdownDto>.Fail(403, "Fuera de alcance", error!);
+        }
+
+        var query = _db.VwAreaBalances.AsNoTracking().AsQueryable();
+
+        if (range.From.HasValue)
+        {
+            query = query.Where(row => row.PeriodMonth >= range.From.Value);
+        }
+
+        if (range.To.HasValue)
+        {
+            query = query.Where(row => row.PeriodMonth <= range.To.Value);
+        }
+
+        // Una fila por área con los meses del rango sumados.
+        var rows = await query
+            .GroupBy(row => new { row.WorkAreaId, row.AreaName })
+            .Select(group => new
+            {
+                Id = group.Key.WorkAreaId,
+                Name = group.Key.AreaName,
+                Income = group.Sum(row => row.Income ?? 0m),
+                Expenses = group.Sum(row => row.Expenses ?? 0m),
+                Profit = group.Sum(row => row.Profit ?? 0m)
+            })
+            .OrderBy(row => row.Name)
+            .ToListAsync(ct);
+
+        return ServiceResult<BalanceBreakdownDto>.Ok(BuildBreakdown(
+            rows.Select(row => (row.Id, row.Name, row.Income, row.Expenses, row.Profit))));
     }
 
     /// <summary>Ranking nacional de áreas por ganancia promedio (vw_NationalAreaAvgProfit).</summary>
@@ -903,6 +994,54 @@ public sealed class DashboardsService
         }
 
         return (false, null, "Tu rol no puede consultar dashboards de área.");
+    }
+
+    /// <summary>
+    /// Arma la distribución frente al promedio y clasifica cada fila como
+    /// ganancia, pérdida o equilibrio (redondeado a centavos).
+    /// </summary>
+    private static BalanceBreakdownDto BuildBreakdown(
+        IEnumerable<(int Id, string Name, decimal Income, decimal Expenses, decimal Profit)> source)
+    {
+        var rows = source
+            .Select(row => new
+            {
+                row.Id,
+                row.Name,
+                row.Income,
+                row.Expenses,
+                Profit = decimal.Round(row.Profit, 2)
+            })
+            .ToList();
+
+        var average = rows.Count == 0 ? 0m : decimal.Round(rows.Average(row => row.Profit), 2);
+        var result = new BalanceBreakdownDto { AverageProfit = average };
+
+        foreach (var row in rows)
+        {
+            var status = row.Profit > 0 ? "PROFIT" : row.Profit < 0 ? "LOSS" : "BREAK_EVEN";
+
+            if (row.Profit > average) result.AboveAverage++;
+            else if (row.Profit < average) result.BelowAverage++;
+            else result.AtAverage++;
+
+            if (status == "PROFIT") result.ProfitCount++;
+            else if (status == "LOSS") result.LossCount++;
+            else result.BreakEvenCount++;
+
+            result.Rows.Add(new BalanceBreakdownRowDto
+            {
+                Id = row.Id,
+                Name = row.Name,
+                Income = row.Income,
+                Expenses = row.Expenses,
+                Profit = row.Profit,
+                Status = status,
+                AboveAverage = row.Profit > average
+            });
+        }
+
+        return result;
     }
 
     /// <summary>Los dashboards nacionales solo los ven Admin y NationalManager.</summary>

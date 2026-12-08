@@ -307,6 +307,53 @@ export function listAreaAvgProfit(areaId?: number) {
   );
 }
 
+/* -------------------- Distribución frente al promedio ------------------- */
+
+// Resultado del período de una tienda o área.
+export type BalanceStatus = 'PROFIT' | 'LOSS' | 'BREAK_EVEN';
+
+// Balance de una tienda (área) o área (nacional) con su clasificación.
+export interface BalanceBreakdownRow {
+  id: number;
+  name: string;
+  income: number;
+  expenses: number;
+  profit: number;
+  status: BalanceStatus;
+  aboveAverage: boolean;
+}
+
+// Distribución frente al promedio y conteo por resultado.
+export interface BalanceBreakdown {
+  averageProfit: number;
+  aboveAverage: number;
+  atAverage: number;
+  belowAverage: number;
+  profitCount: number;
+  lossCount: number;
+  breakEvenCount: number;
+  rows: BalanceBreakdownRow[];
+}
+
+export function getAreaBreakdown(areaId?: number, range?: DashboardRange) {
+  return apiGet<BalanceBreakdown>(
+    `/api/dashboards/area/breakdown${buildQuery({
+      areaId,
+      from: range?.from,
+      to: range?.to,
+    })}`
+  );
+}
+
+export function getNationalBreakdown(range?: DashboardRange) {
+  return apiGet<BalanceBreakdown>(
+    `/api/dashboards/national/breakdown${buildQuery({
+      from: range?.from,
+      to: range?.to,
+    })}`
+  );
+}
+
 /* ------------------------ Dashboards nacionales ------------------------- */
 
 export function getNationalAreasBalance(range?: DashboardRange) {

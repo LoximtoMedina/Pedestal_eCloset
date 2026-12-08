@@ -10,9 +10,11 @@ import WorkspaceSplitter, {
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import {
+  getNationalBreakdown,
   getNationalCompanyBalance,
   listNationalAvgProfit,
   listNationalTopCustomers,
+  type BalanceBreakdown,
   type ChartPoint,
   type NationalAreaAvgProfitRow,
   type TopCustomerRow,
@@ -54,6 +56,7 @@ function NationalDashboard() {
   }, []);
 
   const [balance, setBalance] = useState<ChartPoint[]>([]);
+  const [breakdown, setBreakdown] = useState<BalanceBreakdown | null>(null);
   const [areaProfits, setAreaProfits] = useState<NationalAreaAvgProfitRow[]>([]);
   const [topCustomers, setTopCustomers] = useState<TopCustomerRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -66,12 +69,14 @@ function NationalDashboard() {
 
     Promise.all([
       getNationalCompanyBalance(range),
+      getNationalBreakdown(range),
       listNationalAvgProfit(),
       listNationalTopCustomers(5),
     ])
-      .then(([balanceRows, profitRows, customerRows]) => {
+      .then(([balanceRows, breakdownData, profitRows, customerRows]) => {
         if (cancelled) return;
         setBalance(balanceRows);
+        setBreakdown(breakdownData);
         setAreaProfits(profitRows);
         setTopCustomers(customerRows);
       })
@@ -328,6 +333,77 @@ function NationalDashboard() {
                   })}
                 </Table.Tbody>
               </Table>
+            )}
+          </div>
+
+          <Title order={5} mt="md" mb="xs">
+            Balance por Área
+          </Title>
+          <div className="nationalTableWrap">
+            {breakdown && breakdown.rows.length > 0 ? (
+              <>
+                <Group gap={6} mb="xs">
+                  <Badge color="teal" variant="light">
+                    Sobre el promedio: {breakdown.aboveAverage}
+                  </Badge>
+                  <Badge color="gray" variant="light">
+                    En el promedio: {breakdown.atAverage}
+                  </Badge>
+                  <Badge color="red" variant="light">
+                    Bajo el promedio: {breakdown.belowAverage}
+                  </Badge>
+                  <Badge color="blue" variant="light">
+                    Promedio: {formatMoney(breakdown.averageProfit)}
+                  </Badge>
+                </Group>
+                <Text size="xs" c="dimmed" mb="sm">
+                  {breakdown.profitCount} áreas con ganancia · {breakdown.lossCount} con pérdida ·{' '}
+                  {breakdown.breakEvenCount} en equilibrio.
+                </Text>
+                <Table striped highlightOnHover verticalSpacing="xs">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>Área</Table.Th>
+                      <Table.Th>Ingresos</Table.Th>
+                      <Table.Th>Egresos</Table.Th>
+                      <Table.Th>Utilidad</Table.Th>
+                      <Table.Th>Resultado</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {breakdown.rows.map((row) => (
+                      <Table.Tr key={`${row.id}-${row.name}`}>
+                        <Table.Td>{row.name}</Table.Td>
+                        <Table.Td>{formatMoney(row.income)}</Table.Td>
+                        <Table.Td>{formatMoney(row.expenses)}</Table.Td>
+                        <Table.Td>{formatMoney(row.profit)}</Table.Td>
+                        <Table.Td>
+                          <Badge
+                            variant="light"
+                            color={
+                              row.status === 'PROFIT'
+                                ? 'teal'
+                                : row.status === 'LOSS'
+                                  ? 'red'
+                                  : 'gray'
+                            }
+                          >
+                            {row.status === 'PROFIT'
+                              ? 'Ganancia'
+                              : row.status === 'LOSS'
+                                ? 'Pérdida'
+                                : 'Equilibrio'}
+                          </Badge>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </>
+            ) : (
+              <Text size="sm" c="dimmed">
+                Sin movimientos por área en el periodo.
+              </Text>
             )}
           </div>
 

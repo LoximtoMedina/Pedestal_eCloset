@@ -217,3 +217,35 @@ public sealed class BalanceSummaryDto
     /// <summary>Áreas incluidas (solo nivel nacional).</summary>
     public int AreaCount { get; set; }
 }
+
+/// <summary>Balance de una tienda o área en el período, con su resultado.</summary>
+public sealed class BalanceBreakdownRowDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public decimal Income { get; set; }
+    public decimal Expenses { get; set; }
+    public decimal Profit { get; set; }
+
+    /// <summary>PROFIT (ganancia), LOSS (pérdida) o BREAK_EVEN (equilibrio).</summary>
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>La utilidad quedó por encima del promedio (para resaltar la fila).</summary>
+    public bool AboveAverage { get; set; }
+}
+
+/// <summary>
+/// Distribución de las tiendas (área) o áreas (nacional) frente al promedio y
+/// conteo de las que generan ganancia, pérdida o equilibrio.
+/// </summary>
+public sealed class BalanceBreakdownDto
+{
+    public decimal AverageProfit { get; set; }
+    public int AboveAverage { get; set; }
+    public int AtAverage { get; set; }
+    public int BelowAverage { get; set; }
+    public int ProfitCount { get; set; }
+    public int LossCount { get; set; }
+    public int BreakEvenCount { get; set; }
+    public List<BalanceBreakdownRowDto> Rows { get; set; } = [];
+}
