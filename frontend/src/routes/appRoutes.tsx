@@ -3,6 +3,7 @@
    ========================================================================== */
 import { useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router';
+import { notifications } from '@mantine/notifications';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
 import {
   ADMIN_ONLY_ROLES,
@@ -161,9 +162,17 @@ function AppRoutes() {
                   confirmPassword: data.confirmarContrasena,
                 })
                   .then(() => navigate('/'))
-                  .catch((error: unknown) =>
-                    console.error('No se pudo registrar la cuenta:', error)
-                  );
+                  .catch((error: unknown) => {
+                    console.error('No se pudo registrar la cuenta:', error);
+                    notifications.show({
+                      color: 'red',
+                      title: 'No se pudo crear la cuenta',
+                      message:
+                        error instanceof Error
+                          ? error.message
+                          : 'Revisa los datos e inténtalo de nuevo.',
+                    });
+                  });
               }}
             />
           )
