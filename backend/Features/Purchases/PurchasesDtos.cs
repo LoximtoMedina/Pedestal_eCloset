@@ -30,9 +30,18 @@ public sealed class SupplierDetailDto
     public int Id { get; set; }
     public string SupplierType { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+
+    // Persona natural (para poder editarla sin borrar sus nombres).
+    public string? FirstName { get; set; }
+    public string? MiddleName { get; set; }
+    public string? FirstSurname { get; set; }
+    public string? SecondSurname { get; set; }
+
+    // Persona jurídica.
+    public string? BusinessName { get; set; }
     public string? TradeName { get; set; }
-    public string? DocumentId { get; set; }
     public string? TaxId { get; set; }
+    public string? DocumentId { get; set; }
     public string? Email { get; set; }
     public string? Phone { get; set; }
     public string? Direction { get; set; }

@@ -39,6 +39,11 @@ export interface SupplierPriceComparison {
 
 // Detalle de un proveedor (SupplierDetailDto).
 export interface SupplierDetail extends SupplierListItem {
+  firstName: string | null;
+  middleName: string | null;
+  firstSurname: string | null;
+  secondSurname: string | null;
+  businessName: string | null;
   tradeName: string | null;
   taxId: string | null;
   direction: string | null;

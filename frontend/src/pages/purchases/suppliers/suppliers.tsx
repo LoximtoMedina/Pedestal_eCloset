@@ -217,8 +217,7 @@ function Suppliers() {
     openForm();
   };
 
-  // Abre el formulario con los datos del proveedor (solo empresas: el detalle
-  // no devuelve los nombres de una persona y enviarlos vacíos los borraría).
+  // Abre el formulario con los datos del proveedor (persona o empresa).
   const handleEdit = async (row: SupplierListItem) => {
     setError(null);
 
@@ -229,7 +228,11 @@ function Suppliers() {
         id: detail.id,
         supplierType: detail.supplierType,
         documentId: detail.documentId ?? '',
-        businessName: detail.name,
+        firstName: detail.firstName ?? '',
+        middleName: detail.middleName ?? '',
+        firstSurname: detail.firstSurname ?? '',
+        secondSurname: detail.secondSurname ?? '',
+        businessName: detail.businessName ?? '',
         tradeName: detail.tradeName ?? '',
         taxId: detail.taxId ?? '',
         email: detail.email ?? '',
@@ -537,29 +540,14 @@ function Suppliers() {
                           </Tooltip>
                         )
                       )}
-                      {/* una persona no se edita: el detalle no devuelve su segundo nombre
-                          ni su segundo apellido y el PUT los borraría */}
-                      {row.supplierType === 'J' ? (
-                        <ActionIcon
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Editar proveedor ${row.name}`}
-                          onClick={() => void handleEdit(row)}
-                        >
-                          <IconPencil size={16} />
-                        </ActionIcon>
-                      ) : (
-                        <Tooltip label="Editar personas requiere que el backend devuelva y respete el segundo nombre y apellido.">
-                          <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            aria-label={`Editar no disponible para ${row.name}`}
-                            disabled
-                          >
-                            <IconPencil size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      )}
+                      <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        aria-label={`Editar proveedor ${row.name}`}
+                        onClick={() => void handleEdit(row)}
+                      >
+                        <IconPencil size={16} />
+                      </ActionIcon>
                       {canDelete && (
                         <ActionIcon
                           variant="subtle"
