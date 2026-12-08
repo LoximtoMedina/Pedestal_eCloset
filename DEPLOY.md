@@ -1,7 +1,9 @@
 # Guía de despliegue — Pedestal eCloset
 
-El API .NET sirve el frontend compilado. Todo el sistema corre en un contenedor
-HTTP (puerto 8080) y SQL Server corre en otro. Cloudinary es externo.
+El API .NET sirve el frontend compilado. Por defecto, cuando corre en un
+contenedor/servidor usa la base externa definida en `SERVER_DB_CONNECTION`. En
+local usa `ConnectionStrings:DefaultConnection` (`localhost` o User Secrets).
+El compose también incluye un SQL Server local **opcional** (perfil `local-db`).
 
 ## 1. Arquitectura
 
@@ -11,17 +13,17 @@ Internet / proxy HTTPS
         ▼
    api:8080  (ASP.NET + React en wwwroot)
         │
-        ▼
-   db:1433   (SQL Server 2022)
-        ▲
+        ├──► base externa (SERVER_DB_CONNECTION)
         │
-   db-init    (esquema + mejoras + imágenes; termina y se apaga)
+        └──► db:1433 (solo perfil local-db)
+                 ▲
+                 │
+              db-init (esquema + usuario; termina y se apaga)
 ```
 
-- `db`: volumen `mssql-data` para que los datos sobrevivan a los reinicios.
-- `db-init`: ejecuta el esquema base, las migraciones de `deploy/db/` y crea el
-  usuario de la aplicación. Es idempotente.
-- `api`: usa el usuario `DB_USER`, no `sa`.
+- `api`: en servidor usa `SERVER_DB_CONNECTION`; si está vacía, cae a la base
+  local. En `dotnet run` usa `ConnectionStrings:DefaultConnection`.
+- `db` / `db-init`: opcionales, solo con `--profile local-db`.
 
 ## 2. Requisitos
 
@@ -41,10 +43,11 @@ Edita `.env`:
 
 | Variable | Ejemplo / nota |
 |---|---|
-| `SA_PASSWORD` | Contraseña fuerte para `sa` (solo inicializa la base) |
-| `DB_USER` | `pedestal_app` |
-| `DB_PASSWORD` | Contraseña fuerte del usuario del API |
-| `DB_PORT` | `1433` (cámbialo o no lo expongas en producción) |
+| `SERVER_DB_CONNECTION` | Cadena de la base externa que usa el API en el servidor. Si se deja vacía, usa la base local. |
+| `SA_PASSWORD` | Contraseña fuerte para `sa` (solo perfil `local-db`) |
+| `DB_USER` | `pedestal_app` (solo perfil `local-db`) |
+| `DB_PASSWORD` | Contraseña del usuario del API local (solo perfil `local-db`) |
+| `DB_PORT` | `1433` (solo perfil `local-db`; no lo expongas en producción) |
 | `API_PORT` | `8080` |
 | `PUBLIC_ORIGIN` | `https://tudominio.com` si hay proxy; si no, `http://localhost:8080` |
 | `JWT_KEY` | Mínimo 32 caracteres. Genera una con `openssl rand -base64 48` |
@@ -68,6 +71,17 @@ cd Pedestal_eCloset
 cp .env.example .env
 nano .env
 docker compose up -d --build
+```
+
+Por defecto solo se levanta `api` y usa la base externa de
+`SERVER_DB_CONNECTION`.
+
+¿Quieres una base local en Docker? Deja `SERVER_DB_CONNECTION=` vacía en `.env`
+y usa el perfil:
+
+```bash
+docker compose --profile local-db up -d --build
+docker compose logs -f db-init
 ```
 
 ### Opción B — usar la imagen publicada en GHCR
@@ -98,7 +112,6 @@ docker compose up -d --build
 
 ```bash
 docker compose ps
-docker compose logs -f db-init   # debe terminar con "Base de datos lista."
 docker compose logs -f api
 curl -I http://localhost:8080
 ```
@@ -205,8 +218,10 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-`db-init` vuelve a ejecutarse y aplica las migraciones de `deploy/db/`. Si una
-migración no es idempotente, haz un backup antes.
+`db-init` solo se ejecuta con el perfil `local-db`; aplica el script único
+(idempotente), el usuario de la aplicación y las imágenes. Si cambias el esquema,
+edita los archivos de `backend/query/Base de datos/`, regenera el script único y
+reconstruye la imagen:
 
 ## 8. Copias de seguridad
 

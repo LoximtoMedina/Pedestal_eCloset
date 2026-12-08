@@ -6,6 +6,7 @@ services:
   # ------------------------------------------------------------------
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
+    profiles: ["local-db"]
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: ${SA_PASSWORD}
@@ -32,6 +33,7 @@ services:
   # ------------------------------------------------------------------
   db-init:
     image: mcr.microsoft.com/mssql/server:2022-latest
+    profiles: ["local-db"]
     depends_on:
       db:
         condition: service_healthy
@@ -67,14 +69,12 @@ services:
       context: .
       dockerfile: Dockerfile
     image: ${IMAGE_NAME:-pedestal-ecloset:latest}
-    depends_on:
-      db:
-        condition: service_healthy
-      db-init:
-        condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
+      # En el servidor se usa la base externa; si no está definida, cae a la local.
+      RUNNING_IN_SERVER: "true"
+      ConnectionStrings__ServerConnection: ${SERVER_DB_CONNECTION:-}
       # appsettings.json fija los puertos de desarrollo; aquí se sobreescribe.
       Urls: http://+:8080
       ConnectionStrings__DefaultConnection: "Server=db,1433;Database=Pedestal_eCloset;User Id=${DB_USER};Password=${DB_PASSWORD};Encrypt=False;TrustServerCertificate=True"
