@@ -89,10 +89,11 @@ function Attendance() {
   // Indicadores de la parte superior.
   const withCheckIn = useMemo(() => rows.filter((row) => row.checkIn !== null).length, [rows]);
   const withCheckOut = useMemo(() => rows.filter((row) => row.checkOut !== null).length, [rows]);
+  const isToday = date === today();
 
   // Marca la llegada o la salida del empleado y refresca la tabla.
   const handleRegister = async (row: AttendanceDayItem, kind: 'IN' | 'OUT') => {
-    if (savingEmployeeId !== null) return;
+    if (savingEmployeeId !== null || !isToday) return;
 
     setSavingEmployeeId(row.employeeId);
     setError(null);
@@ -195,6 +196,12 @@ function Attendance() {
           </Button>
         </Group>
 
+        {!isToday && (
+          <Text size="xs" c="orange" mb="sm">
+            Solo se puede marcar llegada o salida del día de hoy. Estás viendo el {date}.
+          </Text>
+        )}
+
         <div className="attendanceTableWrap">
           <Table striped highlightOnHover verticalSpacing="sm">
             <Table.Thead>
@@ -234,7 +241,7 @@ function Attendance() {
                         size="compact-sm"
                         variant="light"
                         leftSection={<IconLogin2 size={14} />}
-                        disabled={row.checkIn !== null}
+                        disabled={!isToday || row.checkIn !== null}
                         loading={savingEmployeeId === row.employeeId}
                         onClick={() => void handleRegister(row, 'IN')}
                       >
@@ -245,7 +252,7 @@ function Attendance() {
                         variant="light"
                         color="blue"
                         leftSection={<IconLogout size={14} />}
-                        disabled={row.checkIn === null || row.checkOut !== null}
+                        disabled={!isToday || row.checkIn === null || row.checkOut !== null}
                         loading={savingEmployeeId === row.employeeId}
                         onClick={() => void handleRegister(row, 'OUT')}
                       >
