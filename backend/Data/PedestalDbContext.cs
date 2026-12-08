@@ -108,7 +108,7 @@ public partial class PedestalDbContext : DbContext
 
     public virtual DbSet<Supplier> Suppliers { get; set; }
 
-    public virtual DbSet<Taxis> Taxes { get; set; }
+    public virtual DbSet<StoreSupplier> StoreSuppliers { get; set; }    public virtual DbSet<Taxis> Taxes { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
 
@@ -1235,6 +1235,35 @@ public partial class PedestalDbContext : DbContext
                 .HasForeignKey(d => d.WorkAreaId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Store_WorkArea");
+        });
+
+        modelBuilder.Entity<StoreSupplier>(entity =>
+        {
+            entity.HasKey(e => new { e.StoreId, e.SupplierId });
+
+            entity.ToTable("StoreSupplier");
+
+            entity.Property(e => e.StoreId).HasColumnName("Store_Id");
+            entity.Property(e => e.SupplierId).HasColumnName("Supplier_Id");
+            entity.Property(e => e.AssignedByEmployeeId).HasColumnName("AssignedByEmployee_Id");
+            entity.Property(e => e.Active).HasDefaultValue(true, "DF_StoreSupplier_Active");
+            entity.Property(e => e.AssignedDate)
+                .HasDefaultValueSql("(CONVERT([date],sysutcdatetime()))", "DF_StoreSupplier_AssignedDate");
+            entity.Property(e => e.RegistrationDate)
+                .HasDefaultValueSql("(sysutcdatetime())", "DF_StoreSupplier_RegistrationDate");
+
+            entity.HasOne(d => d.AssignedByEmployee).WithMany()
+                .HasForeignKey(d => d.AssignedByEmployeeId)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_StoreSupplier_Employee");
+
+            entity.HasOne(d => d.Store).WithMany()
+                .HasForeignKey(d => d.StoreId)
+                .HasConstraintName("FK_StoreSupplier_Store");
+
+            entity.HasOne(d => d.Supplier).WithMany()
+                .HasForeignKey(d => d.SupplierId)
+                .HasConstraintName("FK_StoreSupplier_Supplier");
         });
 
         modelBuilder.Entity<Supplier>(entity =>

@@ -25,16 +25,22 @@ import {
   IconPlus,
   IconSearch,
   IconTrash,
+  IconX,
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useStoreScope } from '../../../hooks/useStoreScope';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
+  assignSupplierToStore,
   createSupplier,
   deactivateSupplier,
   getSupplier,
+  listStoreSuppliers,
   listSuppliers,
+  removeSupplierFromStore,
   updateSupplier,
+  type StoreSupplierItem,
   type SupplierListItem,
   type SupplierTypeCode,
 } from '../../../services/purchasesService';
@@ -64,8 +70,8 @@ interface SupplierDraft {
 
 // Etiquetas del tipo de proveedor (el código es el que espera el backend).
 const TYPE_OPTIONS: { value: SupplierTypeCode; label: string }[] = [
-  { value: 'N', label: 'Persona' },
-  { value: 'J', label: 'Empresa' },
+  { value: 'N', label: 'Persona natural' },
+  { value: 'J', label: 'Persona jurídica' },
 ];
 
 // Proveedor vacío que precarga el formulario de alta.
@@ -107,6 +113,17 @@ function Suppliers() {
   const [formOpened, { open: openForm, close: closeForm }] = useDisclosure(false);
   const [draft, setDraft] = useState<SupplierDraft>(emptySupplier);
 
+  // Tienda del alcance: los proveedores se habilitan por tienda (StoreSupplier).
+  const {
+    options: storeOptions,
+    storeId,
+    setStoreId,
+    storeIdNumber,
+    loading: storeLoading,
+  } = useStoreScope();
+  const [storeSuppliers, setStoreSuppliers] = useState<StoreSupplierItem[]>([]);
+  const [savingSupplierId, setSavingSupplierId] = useState<number | null>(null);
+
   // Trae los proveedores desde GET /api/purchases/suppliers.
   const loadSuppliers = useCallback(async () => {
     try {
@@ -146,6 +163,24 @@ function Suppliers() {
     };
   }, []);
 
+  // Proveedores habilitados en la tienda elegida.
+  const loadAssigned = useCallback(async () => {
+    if (storeIdNumber === undefined) {
+      setStoreSuppliers([]);
+      return;
+    }
+
+    try {
+      setStoreSuppliers(await listStoreSuppliers(storeIdNumber));
+    } catch {
+      setStoreSuppliers([]);
+    }
+  }, [storeIdNumber]);
+
+  useEffect(() => {
+    void loadAssigned();
+  }, [loadAssigned]);
+
   // Proveedores que cumplen la búsqueda y los filtros activos.
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -165,6 +200,12 @@ function Suppliers() {
   const activeCount = rows.filter((row) => row.active).length;
   const personCount = rows.filter((row) => row.supplierType === 'N').length;
   const companyCount = rows.filter((row) => row.supplierType === 'J').length;
+
+  // Ids de los proveedores ya habilitados en la tienda elegida.
+  const assignedIds = useMemo(
+    () => new Set(storeSuppliers.map((item) => item.supplierId)),
+    [storeSuppliers]
+  );
 
   // Abre el formulario vacío para crear un proveedor.
   const handleCreate = () => {
@@ -270,7 +311,47 @@ function Suppliers() {
     }
   };
 
-  if (loading) {
+  // Habilita el proveedor en la tienda elegida.
+  const handleAssign = async (row: SupplierListItem) => {
+    if (!storeIdNumber || savingSupplierId !== null) return;
+
+    setSavingSupplierId(row.id);
+    setError(null);
+    try {
+      await assignSupplierToStore(row.id, storeIdNumber);
+      await loadAssigned();
+    } catch (assignError) {
+      setError(
+        assignError instanceof Error
+          ? assignError.message
+          : 'No se pudo asignar el proveedor a la tienda.'
+      );
+    } finally {
+      setSavingSupplierId(null);
+    }
+  };
+
+  // Quita el proveedor de la tienda elegida.
+  const handleUnassign = async (row: SupplierListItem) => {
+    if (!storeIdNumber || savingSupplierId !== null) return;
+
+    setSavingSupplierId(row.id);
+    setError(null);
+    try {
+      await removeSupplierFromStore(row.id, storeIdNumber);
+      await loadAssigned();
+    } catch (unassignError) {
+      setError(
+        unassignError instanceof Error
+          ? unassignError.message
+          : 'No se pudo quitar el proveedor de la tienda.'
+      );
+    } finally {
+      setSavingSupplierId(null);
+    }
+  };
+
+  if (loading || storeLoading) {
     return <PageSkeleton variant="list" />;
   }
 
@@ -345,13 +426,24 @@ function Suppliers() {
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
           <Select
-            data={['Todos', ...TYPE_OPTIONS.map((type) => type.label)]}
+            data={[{ value: 'Todos', label: 'Todos' }, ...TYPE_OPTIONS]}
             value={typeFilter}
             onChange={(value) => setTypeFilter(value ?? 'Todos')}
             allowDeselect={false}
             w={180}
             aria-label="Filtrar por tipo"
           />
+          {storeOptions.length > 1 && (
+            <Select
+              data={storeOptions}
+              value={storeId}
+              onChange={(value) => setStoreId(value ?? '')}
+              allowDeselect={false}
+              w={220}
+              searchable
+              aria-label="Tienda"
+            />
+          )}
           <Select
             data={['Todos', 'Activos', 'Inactivos']}
             value={statusFilter}
@@ -374,6 +466,7 @@ function Suppliers() {
                 <Table.Th>Documento</Table.Th>
                 <Table.Th>Teléfono</Table.Th>
                 <Table.Th>Estado</Table.Th>
+                <Table.Th>Mi tienda</Table.Th>
                 <Table.Th />
               </Table.Tr>
             </Table.Thead>
@@ -390,7 +483,7 @@ function Suppliers() {
                   </Table.Td>
                   <Table.Td>
                     <Badge variant="outline" color="gray">
-                      {row.supplierType === 'N' ? 'Persona' : 'Empresa'}
+                      {row.supplierType === 'N' ? 'Persona natural' : 'Persona jurídica'}
                     </Badge>
                   </Table.Td>
                   <Table.Td>{row.documentId ?? '—'}</Table.Td>
@@ -401,7 +494,45 @@ function Suppliers() {
                     </Badge>
                   </Table.Td>
                   <Table.Td>
+                    {assignedIds.has(row.id) ? (
+                      <Badge variant="light" color="teal">
+                        Habilitado
+                      </Badge>
+                    ) : (
+                      <Text size="xs" c="dimmed">
+                        —
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
+                      {storeIdNumber !== undefined && row.active && (
+                        assignedIds.has(row.id) ? (
+                          <Tooltip label="Quitar de la tienda">
+                            <ActionIcon
+                              variant="subtle"
+                              color="orange"
+                              aria-label={`Quitar ${row.name} de la tienda`}
+                              loading={savingSupplierId === row.id}
+                              onClick={() => void handleUnassign(row)}
+                            >
+                              <IconX size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        ) : (
+                          <Tooltip label="Habilitar en la tienda">
+                            <ActionIcon
+                              variant="subtle"
+                              color="teal"
+                              aria-label={`Habilitar ${row.name} en la tienda`}
+                              loading={savingSupplierId === row.id}
+                              onClick={() => void handleAssign(row)}
+                            >
+                              <IconPlus size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        )
+                      )}
                       {/* una persona no se edita: el detalle no devuelve su segundo nombre
                           ni su segundo apellido y el PUT los borraría */}
                       {row.supplierType === 'J' ? (
@@ -439,7 +570,7 @@ function Suppliers() {
               ))}
               {filteredRows.length === 0 && (
                 <Table.Tr>
-                  <Table.Td colSpan={6}>
+                  <Table.Td colSpan={7}>
                     <Text size="sm" c="dimmed" ta="center" py="md">
                       No hay proveedores con esos filtros.
                     </Text>

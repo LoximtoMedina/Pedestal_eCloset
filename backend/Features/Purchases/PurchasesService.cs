@@ -66,6 +66,146 @@ public sealed class PurchasesService
             new PagedResult<SupplierListItemDto>(items, total, query.Page, query.PageSize));
     }
 
+    /// <summary>Proveedores habilitados en una tienda del alcance.</summary>
+    public async Task<ServiceResult<List<StoreSupplierDto>>> GetStoreSuppliersAsync(
+        int? storeId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+        var resolvedStoreId = scope.ResolveStoreId(storeId);
+
+        if (resolvedStoreId is null)
+        {
+            return ServiceResult<List<StoreSupplierDto>>.Fail(
+                403, "Fuera de alcance", "Indica la tienda o usa un token con tienda asignada.");
+        }
+
+        if (!await CanUseStoreAsync(scope, resolvedStoreId.Value, ct))
+        {
+            return ServiceResult<List<StoreSupplierDto>>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var links = await _db.StoreSuppliers.AsNoTracking()
+            .Include(link => link.Supplier)
+                .ThenInclude(supplier => supplier.Person)
+            .Include(link => link.Supplier)
+                .ThenInclude(supplier => supplier.LegalEntity)
+            .Where(link =>
+                link.StoreId == resolvedStoreId.Value && link.Active && link.Supplier.Active)
+            .ToListAsync(ct);
+
+        var items = links
+            .Select(link => new StoreSupplierDto
+            {
+                StoreId = link.StoreId,
+                SupplierId = link.SupplierId,
+                SupplierName = SupplierName(link.Supplier),
+                SupplierType = link.Supplier.SupplierType,
+                AssignedDate = link.AssignedDate
+            })
+            .OrderBy(item => item.SupplierName)
+            .ToList();
+
+        return ServiceResult<List<StoreSupplierDto>>.Ok(items);
+    }
+
+    /// <summary>Habilita un proveedor existente en la tienda (idempotente).</summary>
+    public async Task<ServiceResult<StoreSupplierDto>> AssignSupplierToStoreAsync(
+        int storeId, int supplierId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+
+        if (!await CanUseStoreAsync(scope, storeId, ct))
+        {
+            return ServiceResult<StoreSupplierDto>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var supplier = await _db.Suppliers
+            .Include(item => item.Person)
+            .Include(item => item.LegalEntity)
+            .FirstOrDefaultAsync(item => item.Id == supplierId && item.Active, ct);
+        if (supplier is null)
+        {
+            return ServiceResult<StoreSupplierDto>.Fail(
+                404, "Proveedor no encontrado", "No existe un proveedor activo con ese id.");
+        }
+
+        var now = DateTime.UtcNow;
+        var link = await _db.StoreSuppliers
+            .FirstOrDefaultAsync(item => item.StoreId == storeId && item.SupplierId == supplierId, ct);
+
+        if (link is null)
+        {
+            link = new StoreSupplier
+            {
+                StoreId = storeId,
+                SupplierId = supplierId,
+                AssignedDate = DateOnly.FromDateTime(now),
+                AssignedByEmployeeId = user.GetEmployeeId(),
+                RegistrationDate = now,
+                Active = true
+            };
+            _db.StoreSuppliers.Add(link);
+        }
+        else
+        {
+            link.Active = true;
+            link.AssignedDate = DateOnly.FromDateTime(now);
+            link.AssignedByEmployeeId = user.GetEmployeeId();
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _audit.Log(nameof(StoreSupplier), "INSERT", $"{storeId}-{supplierId}",
+            user.GetAccountId(), new { StoreId = storeId, SupplierId = supplierId });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<StoreSupplierDto>.Ok(new StoreSupplierDto
+        {
+            StoreId = storeId,
+            SupplierId = supplierId,
+            SupplierName = SupplierName(supplier),
+            SupplierType = supplier.SupplierType,
+            AssignedDate = link.AssignedDate
+        }, 201);
+    }
+
+    /// <summary>Quita un proveedor de la tienda (borrado lógico, idempotente).</summary>
+    public async Task<ServiceResult<bool>> RemoveSupplierFromStoreAsync(
+        int storeId, int supplierId, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var scope = ScopeFilter.From(user);
+
+        if (!await CanUseStoreAsync(scope, storeId, ct))
+        {
+            return ServiceResult<bool>.Fail(
+                403, "Fuera de alcance", "La tienda no pertenece a tu alcance.");
+        }
+
+        var link = await _db.StoreSuppliers
+            .FirstOrDefaultAsync(item => item.StoreId == storeId && item.SupplierId == supplierId, ct);
+
+        if (link is null || !link.Active)
+        {
+            return ServiceResult<bool>.Ok(true, 204);
+        }
+
+        link.Active = false;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+
+        _audit.Log(nameof(StoreSupplier), "DELETE", $"{storeId}-{supplierId}",
+            user.GetAccountId(), new { StoreId = storeId, SupplierId = supplierId });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return ServiceResult<bool>.Ok(true, 204);
+    }
+
     /// <summary>Detalle con contactos, total comprado y comparación de precios por prenda.</summary>
     public async Task<ServiceResult<SupplierDetailDto>> GetSupplierByIdAsync(
         ClaimsPrincipal user, int supplierId, CancellationToken ct = default)
@@ -970,6 +1110,17 @@ public sealed class PurchasesService
             RegistrationDate = now,
             Active = true
         });
+    }
+
+    /// <summary>Valida que la tienda exista, esté activa y caiga en el alcance del token.</summary>
+    private async Task<bool> CanUseStoreAsync(ScopeFilter scope, int storeId, CancellationToken ct)
+    {
+        var storeAreaId = await _db.Stores.AsNoTracking()
+            .Where(store => store.Id == storeId && store.Active)
+            .Select(store => (int?)store.WorkAreaId)
+            .FirstOrDefaultAsync(ct);
+
+        return storeAreaId.HasValue && scope.AllowsStore(storeId, storeAreaId.Value);
     }
 
     private static SupplierListItemDto MapSupplierListItem(Supplier supplier) => new()

@@ -49,6 +49,16 @@ public sealed class SupplierDetailDto
     public List<SupplierPriceComparisonDto> PriceComparison { get; set; } = [];
 }
 
+/// <summary>Proveedor habilitado en una tienda (StoreSupplier).</summary>
+public sealed class StoreSupplierDto
+{
+    public int StoreId { get; set; }
+    public int SupplierId { get; set; }
+    public string SupplierName { get; set; } = string.Empty;
+    public string SupplierType { get; set; } = string.Empty;
+    public DateOnly AssignedDate { get; set; }
+}
+
 /// <summary>
 /// Alta de proveedor: si SupplierType = N se crea o vincula una Person; si es J,
 /// una LegalEntity. Cada tipo usa su bloque de campos.

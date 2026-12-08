@@ -93,6 +93,33 @@ export function deactivateSupplier(id: number) {
   return apiDelete(`/api/purchases/suppliers/${id}`);
 }
 
+// Proveedor habilitado en una tienda (StoreSupplierDto).
+export interface StoreSupplierItem {
+  storeId: number;
+  supplierId: number;
+  supplierName: string;
+  supplierType: SupplierTypeCode;
+  assignedDate: string;
+}
+
+export function listStoreSuppliers(storeId?: number) {
+  return apiGet<StoreSupplierItem[]>(
+    `/api/purchases/suppliers/assigned${buildQuery({ storeId })}`
+  );
+}
+
+export function assignSupplierToStore(supplierId: number, storeId: number) {
+  return apiPost<StoreSupplierItem>(
+    `/api/purchases/suppliers/${supplierId}/assign${buildQuery({ storeId })}`
+  );
+}
+
+export function removeSupplierFromStore(supplierId: number, storeId: number) {
+  return apiDelete(
+    `/api/purchases/suppliers/${supplierId}/assign${buildQuery({ storeId })}`
+  );
+}
+
 /* ------------------------ Órdenes de compra ----------------------------- */
 
 // Estados de la orden: DRAFT → SENT → RECEIVED, o CANCELLED.

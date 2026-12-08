@@ -37,6 +37,42 @@ public sealed class SuppliersController : ControllerBase
         return this.ToActionResult(result, StatusCodes.Status200OK);
     }
 
+    /// <summary>Proveedores habilitados en la tienda (StoreSupplier).</summary>
+    [HttpGet("assigned")]
+    [Authorize(Policy = PermissionCodes.PurchaseRead)]
+    [ProducesResponseType(typeof(List<StoreSupplierDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetStoreSuppliers([FromQuery] int? storeId, CancellationToken ct)
+    {
+        var result = await _purchasesService.GetStoreSuppliersAsync(storeId, User, ct);
+        return this.ToActionResult(result, StatusCodes.Status200OK);
+    }
+
+    /// <summary>Habilita un proveedor existente en la tienda del alcance.</summary>
+    [HttpPost("{id:int}/assign")]
+    [Authorize(Policy = PermissionCodes.PurchaseUpdate)]
+    [ProducesResponseType(typeof(StoreSupplierDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> AssignToStore(
+        [FromRoute] int id, [FromQuery] int storeId, CancellationToken ct)
+    {
+        var result = await _purchasesService.AssignSupplierToStoreAsync(storeId, id, User, ct);
+        return this.ToActionResult(result, StatusCodes.Status201Created);
+    }
+
+    /// <summary>Quita un proveedor de la tienda del alcance (borrado lógico).</summary>
+    [HttpDelete("{id:int}/assign")]
+    [Authorize(Policy = PermissionCodes.PurchaseUpdate)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> RemoveFromStore(
+        [FromRoute] int id, [FromQuery] int storeId, CancellationToken ct)
+    {
+        var result = await _purchasesService.RemoveSupplierFromStoreAsync(storeId, id, User, ct);
+        return this.ToActionResult(result, StatusCodes.Status204NoContent);
+    }
+
     [HttpPost]
     [Authorize(Policy = PermissionCodes.PurchaseCreate)]
     [ProducesResponseType(typeof(SupplierDetailDto), StatusCodes.Status201Created)]
