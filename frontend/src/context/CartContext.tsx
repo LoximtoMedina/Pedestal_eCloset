@@ -73,7 +73,9 @@ const toLine = (item: CartItemDto): CartLine => ({
 /* ---------- provider ---------- */
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  // Solo los clientes tienen fila en User/Cart; el personal recibe 403 del API.
+  const canUseCart = isAuthenticated && (user?.roles?.includes('Customer') ?? false);
 
   const [lines, setLines] = useState<CartLine[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -84,18 +86,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!canUseCart) return;
 
     try {
       applyCart(await getCart());
     } catch (caught) {
       setError(messageOf(caught));
     }
-  }, [isAuthenticated, applyCart]);
+  }, [canUseCart, applyCart]);
 
   // al iniciar sesión se trae el carrito real; al salir se descarta lo guardado
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!canUseCart) return;
 
     let cancelled = false;
 
@@ -110,7 +112,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, applyCart]);
+  }, [canUseCart, applyCart]);
 
   // agrega una variante; el backend suma si ya existe esa talla y color
   const addVariant = useCallback(
@@ -142,8 +144,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<CartContextValue>(() => {
-    // sin sesión el carrito se ve vacío, aunque el backend ya no se consulte
-    const items = isAuthenticated ? lines : [];
+    // sin sesión de cliente el carrito se ve vacío, aunque el backend ya no se consulte
+    const items = canUseCart ? lines : [];
 
     return {
       items,
@@ -155,7 +157,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeItem,
       refresh,
     };
-  }, [isAuthenticated, lines, error, addVariant, changeQuantity, removeItem, refresh]);
+  }, [canUseCart, lines, error, addVariant, changeQuantity, removeItem, refresh]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
