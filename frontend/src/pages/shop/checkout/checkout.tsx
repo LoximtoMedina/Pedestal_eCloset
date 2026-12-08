@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type ChangeEventHandler,
   type FormEvent,
@@ -24,12 +25,16 @@ import {
 } from "@tabler/icons-react";
 import { useCart, type CartLine } from "../../../context/CartContext";
 import {
+  capturePayPalOrder,
   checkout,
+  createPayPalOrder,
+  getPayPalConfig,
   listAvailableCoupons,
   previewCheckout,
   type AvailableCoupon,
   type BillSummary,
   type CheckoutPreview,
+  type PayPalConfig,
 } from "../../../services/shopService";
 import {
   createAddress,
@@ -51,6 +56,152 @@ import { usePageLoading } from '../../../hooks/usePageLoading';
 // marcas y tipos que admiten las tablas del backend
 const CARD_BRANDS = ["VISA", "MASTERCARD", "AMEX"];
 const CARD_TYPES = ["CREDIT", "DEBIT"];
+
+/* ===================================
+   PAYPAL
+=================================== */
+
+// Tipos mínimos del SDK que se carga desde el CDN de PayPal.
+type PayPalButtonsInstance = { render: (container: HTMLElement) => Promise<void> };
+
+type PayPalSdk = {
+  Buttons: (options: {
+    style?: Record<string, string | number>;
+    onClick?: () => boolean;
+    createOrder: () => Promise<string>;
+    onApprove: (data: { orderID: string }) => Promise<void>;
+    onCancel?: () => void;
+    onError?: (error: unknown) => void;
+  }) => PayPalButtonsInstance;
+};
+
+declare global {
+  interface Window {
+    paypal?: PayPalSdk;
+  }
+}
+
+const PAYPAL_SDK_ID = "paypal-sdk-js";
+
+// El Client ID es público (el Secret se queda en el backend): se carga una vez.
+function loadPayPalSdk(clientId: string, currency: string) {
+  return new Promise<void>((resolve, reject) => {
+    if (window.paypal) {
+      resolve();
+      return;
+    }
+
+    const existing = document.getElementById(PAYPAL_SDK_ID);
+    if (existing) {
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("No se pudo cargar PayPal.")));
+      return;
+    }
+
+    const params = new URLSearchParams({
+      "client-id": clientId,
+      currency,
+      intent: "capture",
+      components: "buttons",
+    });
+
+    const script = document.createElement("script");
+    script.id = PAYPAL_SDK_ID;
+    script.src = `https://www.paypal.com/sdk/js?${params.toString()}`;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("No se pudo cargar PayPal."));
+    document.head.appendChild(script);
+  });
+}
+
+/** Botones de PayPal: el backend crea la orden y captura el pago. */
+function PayPalCheckout({
+  config,
+  totalUsd,
+  disabled,
+  onCreateOrder,
+  onApproveOrder,
+  onError,
+}: {
+  config: PayPalConfig;
+  totalUsd: number | null;
+  disabled: boolean;
+  onCreateOrder: () => Promise<string>;
+  onApproveOrder: (orderId: string) => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const handlers = useRef({ onCreateOrder, onApproveOrder, onError, disabled });
+  handlers.current = { onCreateOrder, onApproveOrder, onError, disabled };
+
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
+    let cancelled = false;
+
+    loadPayPalSdk(config.clientId, config.currency)
+      .then(async () => {
+        const mount = container.current;
+        const sdk = window.paypal;
+
+        if (cancelled || !mount || !sdk) return;
+
+        mount.innerHTML = "";
+
+        await sdk
+          .Buttons({
+            style: { layout: "vertical", color: "gold", shape: "rect", label: "paypal", height: 44 },
+            onClick: () => {
+              if (handlers.current.disabled) {
+                handlers.current.onError("Elige una dirección de envío para pagar con PayPal.");
+                return false;
+              }
+              return true;
+            },
+            createOrder: () => handlers.current.onCreateOrder(),
+            onApprove: (data) => handlers.current.onApproveOrder(data.orderID),
+            onCancel: () => handlers.current.onError("Cancelaste el pago en PayPal."),
+            onError: () => handlers.current.onError("PayPal no pudo completar el pago."),
+          })
+          .render(mount);
+      })
+      .then(() => {
+        if (!cancelled) setState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setState("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [config.clientId, config.currency]);
+
+  return (
+    <div className="paypal-box">
+      <div ref={container} className="paypal-box__buttons" />
+
+      {state === "loading" && <p className="checkout-hint">Cargando PayPal…</p>}
+
+      {state === "error" && (
+        <p className="checkout-hint">No se pudo cargar PayPal. Revisa tu conexión e intenta de nuevo.</p>
+      )}
+
+      <p className="paypal-box__note">
+        {totalUsd !== null
+          ? `Se cobrará el equivalente en dólares: ≈ $${totalUsd.toFixed(2)} ${config.currency}.`
+          : "El total se convierte a dólares al confirmar el pedido."}
+      </p>
+
+      <p className="paypal-box__note paypal-box__note--muted">
+        {config.sandbox
+          ? "Modo sandbox: es una pasarela de prueba, no se cobra dinero real."
+          : "Pago procesado por PayPal."}
+      </p>
+    </div>
+  );
+}
 
 /** Mensaje legible de cualquier error lanzado por el cliente HTTP. */
 const messageOf = (error: unknown, fallback: string) =>
@@ -413,6 +564,10 @@ function Checkout() {
   // redirección a Mi Usuario cuando falta dirección o método de pago
   const navigate = useNavigate();
 
+  // método de pago: tarjeta guardada o PayPal (sandbox)
+  const [method, setMethod] = useState<"card" | "paypal">("card");
+  const [paypalConfig, setPaypalConfig] = useState<PayPalConfig | null>(null);
+
   // cupón elegido y cupón aplicado (el aplicado es el que viaja al backend)
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState("");
@@ -443,19 +598,30 @@ function Checkout() {
   const selectedCardId =
     cardId ?? cards?.find((item) => item.isDefault)?.id ?? cards?.[0]?.id ?? null;
 
-  const previewKey =
-    selectedAddressId && selectedCardId ? `${selectedAddressId}:${selectedCardId}:${coupon}` : null;
+  // PayPal solo se ofrece cuando el backend tiene credenciales configuradas.
+  const paypalEnabled = Boolean(paypalConfig?.enabled && paypalConfig.clientId);
+  const activeMethod = method === "paypal" && paypalEnabled ? "paypal" : "card";
+
+  const previewKey = selectedAddressId
+    ? `${selectedAddressId}:${activeMethod === "card" ? `card-${selectedCardId ?? "none"}` : "paypal"}:${coupon}`
+    : null;
 
   // direcciones y tarjetas guardadas
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([listAddresses(), listCards(), listAvailableCoupons().catch(() => [])])
-      .then(([nextAddresses, nextCards, nextCoupons]) => {
+    Promise.all([
+      listAddresses(),
+      listCards(),
+      listAvailableCoupons().catch(() => []),
+      getPayPalConfig().catch(() => null),
+    ])
+      .then(([nextAddresses, nextCards, nextCoupons, paypal]) => {
         if (cancelled) return;
         setAddresses(nextAddresses);
         setCards(nextCards);
         setCoupons(nextCoupons);
+        setPaypalConfig(paypal);
         setLoadError(null);
 
         // sin dirección o sin método de pago el checkout no continúa: se avisa y se
@@ -469,7 +635,13 @@ function Checkout() {
           return;
         }
 
-        if (nextCards.length === 0) {
+        // sin tarjetas guardadas, PayPal queda elegido para que sus botones se vean de una vez
+        if (nextCards.length === 0 && paypal?.enabled && paypal.clientId) {
+          setMethod("paypal");
+        }
+
+        // PayPal no necesita tarjeta guardada: sin tarjetas igual se puede pagar.
+        if (nextCards.length === 0 && !(paypal?.enabled && paypal.clientId)) {
           notifications.show({
             color: "red",
             message: "No tienes un método de pago. Agrégalo en Mi Usuario.",
@@ -490,15 +662,21 @@ function Checkout() {
 
   // totales reales: el backend recalcula stock, descuentos, cupón e impuesto
   useEffect(() => {
-    if (!previewKey || !selectedAddressId || !selectedCardId) return;
+    if (!previewKey || !selectedAddressId) return;
+    if (activeMethod === "card" && !selectedCardId) return;
 
     let cancelled = false;
 
-    previewCheckout({
-      cardId: selectedCardId,
-      directionId: selectedAddressId,
-      couponCode: coupon || undefined,
-    })
+    previewCheckout(
+      activeMethod === "paypal"
+        ? { directionId: selectedAddressId, couponCode: coupon || undefined, method: "paypal" }
+        : {
+            cardId: selectedCardId,
+            directionId: selectedAddressId,
+            couponCode: coupon || undefined,
+            method: "card",
+          },
+    )
       .then((preview) => {
         if (!cancelled) setPreviewState({ key: previewKey, preview, error: null });
       })
@@ -515,11 +693,17 @@ function Checkout() {
     return () => {
       cancelled = true;
     };
-  }, [previewKey, selectedAddressId, selectedCardId, coupon]);
+  }, [previewKey, selectedAddressId, selectedCardId, coupon, activeMethod]);
 
   const preview = previewState?.key === previewKey ? previewState.preview : null;
   const previewError = previewState?.key === previewKey ? previewState.error : null;
   const calculating = Boolean(previewKey) && previewState?.key !== previewKey;
+
+  // Equivalente en dólares para mostrar lo que cobrará PayPal.
+  const paypalTotalUsd =
+    paypalConfig && paypalConfig.exchangeRate > 0 && preview
+      ? Math.round((preview.total / paypalConfig.exchangeRate) * 100) / 100
+      : null;
 
   // guarda una dirección nueva y la deja elegida
   const submitAddress = async (event: FormEvent<HTMLFormElement>) => {
@@ -585,6 +769,7 @@ function Checkout() {
         cardId: selectedCardId,
         directionId: selectedAddressId,
         couponCode: coupon || undefined,
+        method: "card",
       });
 
       setBilledItems(items);
@@ -598,6 +783,49 @@ function Checkout() {
       setPlacing(false);
     }
   };
+
+  // PayPal: el backend crea la orden con el total que él mismo calculó
+  const startPayPalOrder = async () => {
+    if (!selectedAddressId) {
+      setOrderError("Elige una dirección de envío antes de pagar con PayPal.");
+      throw new Error("Falta la dirección de envío.");
+    }
+
+    setOrderError(null);
+
+    const order = await createPayPalOrder({
+      directionId: selectedAddressId,
+      couponCode: coupon || undefined,
+    });
+
+    return order.orderId;
+  };
+
+  // PayPal aprobó el pago: se captura y la factura la crea el backend
+  const approvePayPalOrder = async (orderId: string) => {
+    if (!selectedAddressId) return;
+
+    setPlacing(true);
+    setOrderError(null);
+
+    try {
+      const summary = await capturePayPalOrder({
+        orderId,
+        directionId: selectedAddressId,
+        couponCode: coupon || undefined,
+      });
+
+      setBilledItems(items);
+      setBill(summary);
+      await refresh();
+      window.scrollTo(0, 0);
+    } catch (caught: unknown) {
+      setOrderError(messageOf(caught, "PayPal no pudo completar el pedido."));
+    } finally {
+      setPlacing(false);
+    }
+  };
+
 
   // pedido confirmado
   if (bill) {
@@ -642,7 +870,7 @@ function Checkout() {
         <div className="checkout-head">
           <div>
             <h1>Finalizar compra</h1>
-            <p>Elige dónde recibes tu pedido y con qué tarjeta pagas.</p>
+            <p>Elige dónde recibes tu pedido y cómo pagas.</p>
           </div>
 
         </div>
@@ -721,8 +949,57 @@ function Checkout() {
               <CheckoutSection
                 icon={<IconCreditCard size={32} stroke={1.6} />}
                 title="Método de pago"
-                subtitle="El cobro va a la tarjeta guardada que elijas."
+                subtitle={
+                  activeMethod === "paypal"
+                    ? "Paga con tu cuenta PayPal: el cobro se hace en dólares."
+                    : "El cobro va a la tarjeta guardada que elijas."
+                }
               >
+                {paypalEnabled && (
+                  <fieldset className="opciones metodos">
+                    <legend className="sr-only">Método de pago</legend>
+
+                    <RadioOption
+                      name="metodo"
+                      value="card"
+                      checked={activeMethod === "card"}
+                      onChange={() => setMethod("card")}
+                      title="Tarjeta"
+                      detail="Débito o crédito guardada en tu cuenta"
+                    />
+
+                    <RadioOption
+                      name="metodo"
+                      value="paypal"
+                      checked={activeMethod === "paypal"}
+                      onChange={() => setMethod("paypal")}
+                      title="PayPal"
+                      detail={
+                        paypalConfig?.sandbox
+                          ? "Sandbox: pasarela de prueba"
+                          : "Paga con tu cuenta PayPal"
+                      }
+                    />
+                  </fieldset>
+                )}
+
+                {!paypalEnabled && (
+                  <p className="checkout-hint">
+                    PayPal no está disponible en este servidor. Se puede pagar con tarjeta.
+                  </p>
+                )}
+
+                {activeMethod === "paypal" && paypalConfig ? (
+                  <PayPalCheckout
+                    config={paypalConfig}
+                    totalUsd={paypalTotalUsd}
+                    disabled={!selectedAddressId}
+                    onCreateOrder={startPayPalOrder}
+                    onApproveOrder={approvePayPalOrder}
+                    onError={setOrderError}
+                  />
+                ) : (
+                  <>
                 {cards && cards.length > 0 ? (
                   <fieldset className="opciones">
                     <legend className="sr-only">Tarjeta de pago</legend>
@@ -805,6 +1082,8 @@ function Checkout() {
                   <IconLock size={16} stroke={1.8} />
                   Solo se guardan la marca y los últimos 4 dígitos.
                 </p>
+                  </>
+                )}
               </CheckoutSection>
 
               <CheckoutSection
@@ -870,15 +1149,21 @@ function Checkout() {
                 </p>
               )}
 
-              <button
-                type="button"
-                className="checkout-btn"
-                disabled={placing || !preview}
-                onClick={() => void placeOrder()}
-              >
-                {placing ? "Confirmando…" : "Confirmar pedido"}
-                <IconCheck size={20} stroke={2} />
-              </button>
+              {activeMethod === "card" ? (
+                <button
+                  type="button"
+                  className="checkout-btn"
+                  disabled={placing || !preview}
+                  onClick={() => void placeOrder()}
+                >
+                  {placing ? "Confirmando…" : "Confirmar pedido"}
+                  <IconCheck size={20} stroke={2} />
+                </button>
+              ) : (
+                <p className="checkout-hint">
+                  El pedido se confirma con los botones de PayPal de arriba.
+                </p>
+              )}
             </div>
           </div>
 

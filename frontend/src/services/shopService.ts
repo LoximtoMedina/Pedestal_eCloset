@@ -152,11 +152,13 @@ export function removeCartItem(itemId: number) {
 
 /* ---------------------------- Checkout ---------------------------------- */
 
-// Datos que exige el checkout (CheckoutRequestDto): tarjeta y dirección guardadas.
+// Datos que exige el checkout (CheckoutRequestDto). La tarjeta solo hace falta
+// cuando el método es "card"; PayPal no usa tarjeta.
 export interface CheckoutRequest {
-  cardId: number;
+  cardId?: number | null;
   directionId: number;
   couponCode?: string;
+  method?: 'card' | 'paypal';
 }
 
 // Línea calculada por el backend (CheckoutLineDto).
@@ -249,4 +251,46 @@ export interface ShopOffer {
 // Prendas en oferta de la tienda virtual, de mayor a menor descuento.
 export function getOffers(take = 6) {
   return apiGet<ShopOffer[]>(`/api/shop/offers${buildQuery({ take })}`);
+}
+
+/* ---------------------------- PayPal ------------------------------------ */
+
+// Configuración pública de PayPal (PayPalConfigDto): el Secret nunca sale del backend.
+export interface PayPalConfig {
+  enabled: boolean;
+  clientId: string;
+  currency: string;
+  exchangeRate: number;
+  sandbox: boolean;
+}
+
+// Orden creada en PayPal (PayPalOrderDto); el monto lo calculó el servidor.
+export interface PayPalOrder {
+  orderId: string;
+}
+
+// Datos para crear la orden; el monto lo calcula el servidor.
+export interface PayPalOrderRequest {
+  directionId: number;
+  couponCode?: string;
+}
+
+// Captura de la orden aprobada en PayPal.
+export interface PayPalCaptureRequest extends PayPalOrderRequest {
+  orderId: string;
+}
+
+// Client ID público y moneda con la que se carga el SDK de PayPal.
+export function getPayPalConfig() {
+  return apiGet<PayPalConfig>('/api/shop/checkout/paypal/config');
+}
+
+// Crea la orden en PayPal por el total del carrito convertido a dólares.
+export function createPayPalOrder(payload: PayPalOrderRequest) {
+  return apiPost<PayPalOrder>('/api/shop/checkout/paypal/order', payload);
+}
+
+// Captura el pago aprobado y devuelve la factura ya creada.
+export function capturePayPalOrder(payload: PayPalCaptureRequest) {
+  return apiPost<BillSummary>('/api/shop/checkout/paypal/capture', payload);
 }

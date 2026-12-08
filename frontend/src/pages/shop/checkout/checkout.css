@@ -34,6 +34,33 @@
     margin: 0 auto;
 }
 
+/* ---------- PayPal ---------- */
+
+.metodos {
+    margin-bottom: 0.75rem;
+}
+
+.paypal-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.5rem 0 0.25rem;
+}
+
+.paypal-box__buttons {
+    min-height: 44px;
+}
+
+.paypal-box__note {
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.paypal-box__note--muted {
+    opacity: 0.8;
+}
+
 .sr-only {
     position: absolute;
     width: 1px;

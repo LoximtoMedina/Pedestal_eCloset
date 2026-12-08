@@ -147,14 +147,18 @@ public sealed class UpdateCartItemDto
 
 public sealed class CheckoutRequestDto
 {
-    [Required]
-    public int CardId { get; set; }
+    /// <summary>Tarjeta guardada; solo se exige cuando el método es tarjeta.</summary>
+    public int? CardId { get; set; }
 
     [Required]
     public int DirectionId { get; set; }
 
     [StringLength(30)]
     public string? CouponCode { get; set; }
+
+    /// <summary>"card" (por defecto) o "paypal".</summary>
+    [StringLength(20)]
+    public string? Method { get; set; }
 }
 
 public sealed class CheckoutLineDto
@@ -212,4 +216,45 @@ public sealed class AvailableCouponDto
     public DateOnly FinishDate { get; set; }
     public decimal MinPurchaseAmount { get; set; }
     public int? UsesLeft { get; set; }
+}
+
+// ---------------- PayPal ----------------
+
+/// <summary>Datos públicos de PayPal que necesita el navegador (nunca el Secret).</summary>
+public sealed class PayPalConfigDto
+{
+    public bool Enabled { get; set; }
+    public string ClientId { get; set; } = string.Empty;
+    public string Currency { get; set; } = "USD";
+    public decimal ExchangeRate { get; set; }
+    public bool Sandbox { get; set; }
+}
+
+/// <summary>Datos para crear la orden en PayPal; el monto lo calcula el servidor.</summary>
+public sealed class PayPalOrderRequestDto
+{
+    [Required]
+    public int DirectionId { get; set; }
+
+    [StringLength(30)]
+    public string? CouponCode { get; set; }
+}
+
+/// <summary>Orden creada en PayPal; el monto lo calculó el servidor.</summary>
+public sealed class PayPalOrderDto
+{
+    public string OrderId { get; set; } = string.Empty;
+}
+
+/// <summary>Datos para capturar la orden aprobada en PayPal.</summary>
+public sealed class PayPalCaptureRequestDto
+{
+    [Required]
+    public string OrderId { get; set; } = string.Empty;
+
+    [Required]
+    public int DirectionId { get; set; }
+
+    [StringLength(30)]
+    public string? CouponCode { get; set; }
 }

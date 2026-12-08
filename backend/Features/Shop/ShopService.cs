@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Pedestal.Api.Common;
 using Pedestal.Api.Data;
 using Pedestal.Api.Data.Entities;
 using Pedestal.Api.Features.Shop.Dtos;
+using Pedestal.Api.Infrastructure.Payments;
 using Pedestal.Api.Rules;
 using UserEntity = Pedestal.Api.Data.Entities.User;
 
@@ -18,12 +20,17 @@ public sealed class ShopService
     /// <summary>Costo de envío en línea; hoy no hay tabla de tarifas, se deja en 0.</summary>
     private const decimal OnlineShippingCost = 0m;
 
+    /// <summary>Nombre del método en la tabla PaymentMethod (AllowedOnline, sin tarjeta).</summary>
+    private const string PayPalPaymentMethodName = "PayPal";
+
     private readonly PedestalDbContext _db;
     private readonly BillCalculator _billCalculator;
     private readonly PaymentRules _paymentRules;
     private readonly StockRules _stockRules;
     private readonly AuditService _audit;
     private readonly DatabaseProcedures _procedures;
+    private readonly PayPalClient _paypal;
+    private readonly IOptions<PayPalOptions> _paypalOptions;
 
     public ShopService(
         PedestalDbContext db,
@@ -31,7 +38,9 @@ public sealed class ShopService
         PaymentRules paymentRules,
         StockRules stockRules,
         AuditService audit,
-        DatabaseProcedures procedures)
+        DatabaseProcedures procedures,
+        PayPalClient paypal,
+        IOptions<PayPalOptions> paypalOptions)
     {
         _db = db;
         _billCalculator = billCalculator;
@@ -39,6 +48,8 @@ public sealed class ShopService
         _stockRules = stockRules;
         _audit = audit;
         _procedures = procedures;
+        _paypal = paypal;
+        _paypalOptions = paypalOptions;
     }
 
     /// <summary>Cupones vigentes del cliente para el checkout (usp_UserCoupons).</summary>
@@ -512,7 +523,9 @@ public sealed class ShopService
     public async Task<ServiceResult<CheckoutPreviewDto>> PreviewCheckoutAsync(
         ClaimsPrincipal user, CheckoutRequestDto dto, CancellationToken ct = default)
     {
-        var context = await BuildCheckoutContextAsync(user, dto, ct);
+        var context = await BuildCheckoutContextAsync(
+            user, dto.DirectionId, dto.CardId, ResolvePayment(dto.Method), ct);
+
         if (!context.IsSuccess)
             return ServiceResult<CheckoutPreviewDto>.Fail(
                 context.StatusCode, context.ErrorTitle!, context.ErrorDetail!);
@@ -540,13 +553,30 @@ public sealed class ShopService
     public async Task<ServiceResult<BillSummaryDto>> CheckoutAsync(
         ClaimsPrincipal user, CheckoutRequestDto dto, CancellationToken ct = default)
     {
-        var context = await BuildCheckoutContextAsync(user, dto, ct);
+        var context = await BuildCheckoutContextAsync(
+            user, dto.DirectionId, dto.CardId, ResolvePayment(dto.Method), ct);
+
         if (!context.IsSuccess)
             return ServiceResult<BillSummaryDto>.Fail(
                 context.StatusCode, context.ErrorTitle!, context.ErrorDetail!);
 
-        var checkout = context.Data!;
-        var accountId = user.GetAccountId();
+        return await PersistCheckoutAsync(
+            context.Data!, user.GetAccountId(), dto.CouponCode, null, null, ct);
+    }
+
+    /// <summary>
+    /// Crea la factura ONLINE en una transacción: revalida stock y cupón, arma líneas,
+    /// descuentos, impuestos, cupón, pago y envío, descuenta stock, convierte el carrito
+    /// y agrega lo comprado al guardarropa. La usan el checkout con tarjeta y PayPal.
+    /// </summary>
+    private async Task<ServiceResult<BillSummaryDto>> PersistCheckoutAsync(
+        CheckoutContext checkout,
+        int? accountId,
+        string? couponCode,
+        string? paymentReference,
+        decimal? expectedUsd,
+        CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
 
         var lines = checkout.Cart.CartDetails
@@ -566,7 +596,7 @@ public sealed class ShopService
 
             // lockCoupon: el cupón se bloquea dentro de la transacción para no exceder MaxUses.
             var calculation = await _billCalculator.CalculateAsync(
-                lines, dto.CouponCode, checkout.PaymentMethod.Id, OnlineShippingCost, true, ct);
+                lines, couponCode, checkout.PaymentMethod.Id, OnlineShippingCost, true, ct);
 
             if (!calculation.IsSuccess)
                 return ServiceResult<BillSummaryDto>.Fail(
@@ -574,9 +604,15 @@ public sealed class ShopService
 
             var billCalculation = calculation.Data!;
 
+            // PayPal: lo cobrado debe coincidir con el total vigente del carrito.
+            if (expectedUsd.HasValue &&
+                ToUsd(billCalculation.Total, _paypalOptions.Value.ExchangeRate) != expectedUsd.Value)
+                return ServiceResult<BillSummaryDto>.Fail(409, "El total cambió",
+                    "El monto del pedido cambió desde que abriste PayPal. Vuelve a intentarlo.");
+
             var payments = new List<PaymentInput>
             {
-                new(checkout.PaymentMethod.Id, billCalculation.Total, checkout.Card.Id)
+                new(checkout.PaymentMethod.Id, billCalculation.Total, checkout.Card?.Id)
             };
 
             var paymentValidation = await _paymentRules.ValidateAsync(
@@ -655,15 +691,15 @@ public sealed class ShopService
                 });
             }
 
-            var paymentReference = $"PAY-{bill.Id}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+            var reference = paymentReference ?? $"PAY-{bill.Id}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
             _db.BillHasPaymentMethods.Add(new BillHasPaymentMethod
             {
                 BillId = bill.Id,
                 PaymentMethodId = checkout.PaymentMethod.Id,
-                PaymentCardId = checkout.Card.Id,
+                PaymentCardId = checkout.Card?.Id,
                 PaidAmount = billCalculation.Total,
-                PaymentReference = paymentReference,
+                PaymentReference = reference,
                 RegistrationDate = now
             });
 
@@ -729,7 +765,7 @@ public sealed class ShopService
                 TaxTotal = bill.TaxTotal,
                 ShippingTotal = bill.ShippingTotal,
                 Total = bill.Total,
-                PaymentReference = paymentReference,
+                PaymentReference = reference,
                 ShipmentStatus = "PREPARING"
             }, StatusCodes.Status201Created);
         }
@@ -740,14 +776,123 @@ public sealed class ShopService
         }
     }
 
+    // ---------------- PayPal ----------------
+
+    /// <summary>Configuración pública que necesita el navegador para cargar el SDK.</summary>
+    public ServiceResult<PayPalConfigDto> GetPayPalConfig()
+    {
+        var options = _paypalOptions.Value;
+
+        return ServiceResult<PayPalConfigDto>.Ok(new PayPalConfigDto
+        {
+            Enabled = options.IsConfigured,
+            ClientId = options.ClientId,
+            Currency = options.Currency,
+            ExchangeRate = options.ExchangeRate,
+            Sandbox = !options.IsLive
+        });
+    }
+
+    /// <summary>
+    /// Calcula el total en el servidor y crea la orden de PayPal en dólares. No se
+    /// confía en montos del navegador: el carrito, el cupón y el stock los resuelve
+    /// el backend, igual que en el checkout con tarjeta.
+    /// </summary>
+    public async Task<ServiceResult<PayPalOrderDto>> CreatePayPalOrderAsync(
+        ClaimsPrincipal user, PayPalOrderRequestDto dto, CancellationToken ct = default)
+    {
+        var options = _paypalOptions.Value;
+        if (!options.IsConfigured)
+            return ServiceResult<PayPalOrderDto>.Fail(503, "PayPal no configurado",
+                "Faltan PayPal:ClientId, PayPal:Secret o PayPal:ExchangeRate.");
+
+        var context = await BuildCheckoutContextAsync(
+            user, dto.DirectionId, null, CheckoutPayment.PayPal, ct);
+
+        if (!context.IsSuccess)
+            return ServiceResult<PayPalOrderDto>.Fail(
+                context.StatusCode, context.ErrorTitle!, context.ErrorDetail!);
+
+        var checkout = context.Data!;
+        var lines = checkout.Cart.CartDetails
+            .Select(d => new BillLineInput(d.ClotheVariantId, d.Quantity))
+            .ToList();
+
+        var calculation = await _billCalculator.CalculateAsync(
+            lines, dto.CouponCode, checkout.PaymentMethod.Id, OnlineShippingCost, false, ct);
+
+        if (!calculation.IsSuccess)
+            return ServiceResult<PayPalOrderDto>.Fail(
+                calculation.StatusCode, calculation.ErrorTitle!, calculation.ErrorDetail!);
+
+        var totalLps = calculation.Data!.Total;
+        var totalUsd = ToUsd(totalLps, options.ExchangeRate);
+
+        if (totalUsd <= 0m)
+            return ServiceResult<PayPalOrderDto>.Fail(409, "Monto inválido",
+                "El total del pedido no se puede cobrar con PayPal.");
+
+        var reference = $"PEDESTAL-{checkout.Cart.Id}-{DateTime.UtcNow:yyyyMMddHHmmss}";
+        var order = await _paypal.CreateOrderAsync(totalUsd, reference, ct);
+
+        if (!order.IsSuccess)
+            return ServiceResult<PayPalOrderDto>.Fail(
+                order.StatusCode, order.ErrorTitle!, order.ErrorDetail!);
+
+        return ServiceResult<PayPalOrderDto>.Ok(new PayPalOrderDto { OrderId = order.Data!.OrderId });
+    }
+
+    /// <summary>
+    /// Captura la orden aprobada en PayPal y, solo entonces, crea la factura con la
+    /// referencia de la captura. Si el total cambió desde que se abrió PayPal, se
+    /// rechaza el pedido antes de facturar.
+    /// </summary>
+    public async Task<ServiceResult<BillSummaryDto>> CapturePayPalAsync(
+        ClaimsPrincipal user, PayPalCaptureRequestDto dto, CancellationToken ct = default)
+    {
+        var options = _paypalOptions.Value;
+        if (!options.IsConfigured)
+            return ServiceResult<BillSummaryDto>.Fail(503, "PayPal no configurado",
+                "Faltan PayPal:ClientId, PayPal:Secret o PayPal:ExchangeRate.");
+
+        if (string.IsNullOrWhiteSpace(dto.OrderId))
+            return ServiceResult<BillSummaryDto>.Fail(400, "Orden requerida",
+                "Falta el identificador de la orden de PayPal.");
+
+        var context = await BuildCheckoutContextAsync(
+            user, dto.DirectionId, null, CheckoutPayment.PayPal, ct);
+
+        if (!context.IsSuccess)
+            return ServiceResult<BillSummaryDto>.Fail(
+                context.StatusCode, context.ErrorTitle!, context.ErrorDetail!);
+
+        var capture = await _paypal.CaptureOrderAsync(dto.OrderId.Trim(), ct);
+        if (!capture.IsSuccess)
+            return ServiceResult<BillSummaryDto>.Fail(
+                capture.StatusCode, capture.ErrorTitle!, capture.ErrorDetail!);
+
+        if (!string.Equals(capture.Data!.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+            return ServiceResult<BillSummaryDto>.Fail(409, "Pago no completado",
+                $"PayPal devolvió el estado '{capture.Data.Status}'.");
+
+        if (!string.Equals(capture.Data.Currency, options.Currency, StringComparison.OrdinalIgnoreCase))
+            return ServiceResult<BillSummaryDto>.Fail(409, "Moneda distinta",
+                $"Se esperaba un cobro en {options.Currency} y PayPal devolvió {capture.Data.Currency}.");
+
+        return await PersistCheckoutAsync(
+            context.Data!, user.GetAccountId(), dto.CouponCode,
+            $"PP-{capture.Data.CaptureId}", capture.Data.Amount, ct);
+    }
+
     // ---------------- Apoyo ----------------
 
     /// <summary>
     /// Valida sesión de comprador, carrito con líneas, tienda virtual, dirección de
-    /// envío, tarjeta y método de pago en línea antes de calcular o cobrar.
+    /// envío y método de pago antes de calcular o cobrar. Con tarjeta exige una tarjeta
+    /// del usuario vigente; con PayPal no pide tarjeta.
     /// </summary>
     private async Task<ServiceResult<CheckoutContext>> BuildCheckoutContextAsync(
-        ClaimsPrincipal user, CheckoutRequestDto dto, CancellationToken ct)
+        ClaimsPrincipal user, int directionId, int? cardId, CheckoutPayment payment, CancellationToken ct)
     {
         var customer = await GetCustomerAsync(user, ct);
         if (customer is null)
@@ -765,33 +910,55 @@ public sealed class ShopService
                 "No hay una tienda con tipo VIRTUAL activa para vender en línea.");
 
         var direction = await _db.Directions
-            .FirstOrDefaultAsync(d => d.Id == dto.DirectionId && d.PersonId == customer.PersonId && d.Active, ct);
+            .FirstOrDefaultAsync(d => d.Id == directionId && d.PersonId == customer.PersonId && d.Active, ct);
 
         if (direction is null)
             return ServiceResult<CheckoutContext>.Fail(404, "Dirección no encontrada",
                 "La dirección de envío no existe o no pertenece a tu cuenta.");
 
-        var now = DateTime.UtcNow;
-        var card = await _db.PaymentCards
-            .FirstOrDefaultAsync(c => c.Id == dto.CardId && c.UserId == customer.Id && c.Active, ct);
+        PaymentCard? card = null;
+        PaymentMethod? paymentMethod;
 
-        if (card is null)
-            return ServiceResult<CheckoutContext>.Fail(404, "Tarjeta no encontrada",
-                "La tarjeta indicada no existe o no pertenece a tu cuenta.");
+        if (payment == CheckoutPayment.PayPal)
+        {
+            // PayPal no exige tarjeta: el comprador paga con su saldo o su tarjeta
+            // dentro de PayPal, así que aquí solo se registra el método.
+            paymentMethod = await _db.PaymentMethods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(pm => pm.Active && pm.AllowedOnline && pm.Name == PayPalPaymentMethodName, ct);
 
-        if (card.ExpirationDate < DateOnly.FromDateTime(now))
-            return ServiceResult<CheckoutContext>.Fail(409, "Tarjeta vencida", "La tarjeta indicada está vencida.");
+            if (paymentMethod is null)
+                return ServiceResult<CheckoutContext>.Fail(409, "PayPal no configurado",
+                    "Falta el método de pago 'PayPal' habilitado para compras en línea.");
+        }
+        else
+        {
+            if (!cardId.HasValue)
+                return ServiceResult<CheckoutContext>.Fail(400, "Tarjeta requerida",
+                    "Elige una tarjeta para pagar.");
 
-        // En línea se cobra con la primera forma de pago habilitada que exige tarjeta.
-        var paymentMethod = await _db.PaymentMethods
-            .AsNoTracking()
-            .Where(pm => pm.Active && pm.AllowedOnline && pm.RequiresCard)
-            .OrderBy(pm => pm.Id)
-            .FirstOrDefaultAsync(ct);
+            var now = DateTime.UtcNow;
+            card = await _db.PaymentCards
+                .FirstOrDefaultAsync(c => c.Id == cardId.Value && c.UserId == customer.Id && c.Active, ct);
 
-        if (paymentMethod is null)
-            return ServiceResult<CheckoutContext>.Fail(409, "Pago en línea no configurado",
-                "No hay un método de pago con tarjeta habilitado para compras en línea.");
+            if (card is null)
+                return ServiceResult<CheckoutContext>.Fail(404, "Tarjeta no encontrada",
+                    "La tarjeta indicada no existe o no pertenece a tu cuenta.");
+
+            if (card.ExpirationDate < DateOnly.FromDateTime(now))
+                return ServiceResult<CheckoutContext>.Fail(409, "Tarjeta vencida", "La tarjeta indicada está vencida.");
+
+            // En línea se cobra con la primera forma de pago habilitada que exige tarjeta.
+            paymentMethod = await _db.PaymentMethods
+                .AsNoTracking()
+                .Where(pm => pm.Active && pm.AllowedOnline && pm.RequiresCard)
+                .OrderBy(pm => pm.Id)
+                .FirstOrDefaultAsync(ct);
+
+            if (paymentMethod is null)
+                return ServiceResult<CheckoutContext>.Fail(409, "Pago en línea no configurado",
+                    "No hay un método de pago con tarjeta habilitado para compras en línea.");
+        }
 
         return ServiceResult<CheckoutContext>.Ok(
             new CheckoutContext(cart, store, direction, card, paymentMethod, customer));
@@ -987,11 +1154,24 @@ public sealed class ShopService
         return $"WEB-{now:yyyyMMddHHmmss}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
     }
 
+    /// <summary>Lempiras a dólares con el tipo de cambio configurado.</summary>
+    private static decimal ToUsd(decimal totalLps, decimal exchangeRate) =>
+        exchangeRate <= 0m ? 0m : Math.Round(totalLps / exchangeRate, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>"paypal" activa el cobro con PayPal; cualquier otro valor usa tarjeta.</summary>
+    private static CheckoutPayment ResolvePayment(string? method) =>
+        string.Equals(method?.Trim(), "paypal", StringComparison.OrdinalIgnoreCase)
+            ? CheckoutPayment.PayPal
+            : CheckoutPayment.Card;
+
+    /// <summary>Método con el que se cobra el checkout.</summary>
+    private enum CheckoutPayment { Card, PayPal }
+
     private sealed record CheckoutContext(
         Cart Cart,
         Store Store,
         Direction Direction,
-        PaymentCard Card,
+        PaymentCard? Card,
         PaymentMethod PaymentMethod,
         UserEntity Customer);
 }

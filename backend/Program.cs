@@ -22,6 +22,7 @@ using Pedestal.Api.Features.Products;
 using Pedestal.Api.Features.Promotions;
 using Pedestal.Api.Features.Purchases;
 using Pedestal.Api.Features.User;
+using Pedestal.Api.Infrastructure.Payments;
 using Pedestal.Api.Infrastructure.Storage;
 using Pedestal.Api.Rules;
 
@@ -167,6 +168,15 @@ builder.Services.Configure<CloudinaryOptions>(
 
 builder.Services.AddSingleton<CloudinaryImageStorage>();
 builder.Services.AddSingleton<IImageStorage>(sp => sp.GetRequiredService<CloudinaryImageStorage>());
+
+// --- PayPal: sandbox por defecto; ClientId y Secret en User Secrets ---
+builder.Services.Configure<PayPalOptions>(
+    builder.Configuration.GetSection(PayPalOptions.SectionName));
+
+builder.Services.AddHttpClient<PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();

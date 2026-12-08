@@ -146,4 +146,36 @@ public sealed class ShopController : ControllerBase
         var result = await _shopService.CheckoutAsync(User, dto, ct);
         return this.ToActionResult(result, StatusCodes.Status201Created);
     }
+
+    // ---------------- PayPal (cliente autenticado) ----------------
+
+    [HttpGet("checkout/paypal/config")]
+    [Authorize]
+    [ProducesResponseType(typeof(PayPalConfigDto), StatusCodes.Status200OK)]
+    public IActionResult GetPayPalConfig()
+    {
+        return this.ToActionResult(_shopService.GetPayPalConfig());
+    }
+
+    [HttpPost("checkout/paypal/order")]
+    [Authorize]
+    [ProducesResponseType(typeof(PayPalOrderDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> CreatePayPalOrder([FromBody] PayPalOrderRequestDto dto, CancellationToken ct)
+    {
+        var result = await _shopService.CreatePayPalOrderAsync(User, dto, ct);
+        return this.ToActionResult(result);
+    }
+
+    [HttpPost("checkout/paypal/capture")]
+    [Authorize]
+    [ProducesResponseType(typeof(BillSummaryDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+    public async Task<IActionResult> CapturePayPalOrder([FromBody] PayPalCaptureRequestDto dto, CancellationToken ct)
+    {
+        var result = await _shopService.CapturePayPalAsync(User, dto, ct);
+        return this.ToActionResult(result, StatusCodes.Status201Created);
+    }
 }

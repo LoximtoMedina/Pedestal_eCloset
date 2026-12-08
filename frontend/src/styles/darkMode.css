@@ -371,6 +371,11 @@
   border-color: var(--line);
 }
 
+/* PayPal: la nota gris de la pasarela también necesita contraste en oscuro */
+[data-mantine-color-scheme='dark'] .paypal-box__note {
+  color: #c9beb2;
+}
+
 [data-mantine-color-scheme='dark'] .order-summary__thumb {
   background: #221c17;
 }
