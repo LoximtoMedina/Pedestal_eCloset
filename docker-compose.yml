@@ -1,0 +1,91 @@
+name: pedestal-ecloset
+
+services:
+  # ------------------------------------------------------------------
+  # SQL Server (base de datos)
+  # ------------------------------------------------------------------
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD}
+      MSSQL_PID: ${MSSQL_PID:-Express}
+    ports:
+      - "${DB_PORT:-1433}:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Inicialización: esquema base + mejoras + usuario de la app
+  # Se ejecuta una vez y termina. Es idempotente.
+  # ------------------------------------------------------------------
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: ${SA_PASSWORD}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./backend/query/Pedestal_eCloset.sql:/scripts/01-schema.sql:ro
+      - ./deploy/db/02-mejoras.sql:/scripts/02-mejoras.sql:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        SQLCMD=/opt/mssql-tools18/bin/sqlcmd
+        [ -x "$$SQLCMD" ] || SQLCMD=/opt/mssql-tools/bin/sqlcmd
+        echo "Aplicando esquema base..."
+        "$$SQLCMD" -S db -U sa -P "$$SA_PASSWORD" -C -b -i /scripts/01-schema.sql
+        echo "Aplicando mejoras y usuario de la aplicación..."
+        "$$SQLCMD" -S db -U sa -P "$$SA_PASSWORD" -C -b \
+          -v AppUser="$$DB_USER" AppPassword="$$DB_PASSWORD" \
+          -i /scripts/02-mejoras.sql
+        echo "Base de datos lista."
+    restart: "no"
+
+  # ------------------------------------------------------------------
+  # API + frontend compilado (mismo contenedor)
+  # ------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${IMAGE_NAME:-pedestal-ecloset:latest}
+    depends_on:
+      db:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      # appsettings.json fija los puertos de desarrollo; aquí se sobreescribe.
+      Urls: http://+:8080
+      ConnectionStrings__DefaultConnection: "Server=db,1433;Database=Pedestal_eCloset;User Id=${DB_USER};Password=${DB_PASSWORD};Encrypt=False;TrustServerCertificate=True"
+      Jwt__Key: ${JWT_KEY}
+      Jwt__Issuer: ${JWT_ISSUER:-PedestalApi}
+      Jwt__Audience: ${JWT_AUDIENCE:-PedestalClient}
+      Cloudinary__CloudName: ${CLOUDINARY_CLOUD_NAME}
+      Cloudinary__ApiKey: ${CLOUDINARY_API_KEY}
+      Cloudinary__ApiSecret: ${CLOUDINARY_API_SECRET}
+      Cloudinary__Folder: ${CLOUDINARY_FOLDER:-pedestal}
+      Cors__AllowedOrigins__0: ${PUBLIC_ORIGIN:-http://localhost:8080}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
+
+volumes:
+  mssql-data:

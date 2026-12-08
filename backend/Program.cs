@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -77,7 +78,7 @@ builder.Services.AddRateLimiter(options =>
 // --- JWT desde User Secrets ---
 var jwtSection = builder.Configuration.GetSection("Jwt");
 var jwtKey = jwtSection["Key"]
-    ?? throw new InvalidOperationException("Falta Jwt:Key en User Secrets.");
+    ?? throw new InvalidOperationException("Falta Jwt:Key en la configuración.");
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -174,14 +175,23 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// Detrás de un proxy (Docker/Nginx) se respeta el esquema y la IP originales.
+// En este despliegue el proxy es la propia red de Docker, por eso se confía en ella.
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeaders.KnownIPNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeaders);
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.UseHttpsRedirection();
 }
-
-app.UseHttpsRedirection();
 
 app.UseCors("FrontendPolicy");
 
@@ -190,7 +200,14 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// El frontend compilado se copia a wwwroot en la imagen Docker.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.MapControllers();
+
+// Cualquier ruta que no sea del API devuelve la SPA (React Router).
+app.MapFallbackToFile("index.html");
 
 app.Run();
 
