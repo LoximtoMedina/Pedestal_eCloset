@@ -107,6 +107,21 @@ export function createCard(payload: CardPayload) {
   return apiPost<CardItem>('/api/user/cards', payload);
 }
 
+// Actualiza titular, vencimiento y predeterminada; marca y últimos 4 no cambian.
+export interface CardUpdatePayload {
+  holderName: string;
+  expirationDate: string;
+  isDefault: boolean;
+}
+
+export function updateCard(id: number, payload: CardUpdatePayload) {
+  return apiPut<CardItem>(`/api/user/cards/${id}`, payload);
+}
+
+export function deleteCard(id: number) {
+  return apiDelete(`/api/user/cards/${id}`);
+}
+
 /* ------------------------------ Pedidos --------------------------------- */
 
 // Pedido del listado (OrderListItemDto): factura resumida.

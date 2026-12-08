@@ -12,6 +12,7 @@ import {
   Modal,
   Paper,
   PasswordInput,
+  Select,
   Stack,
   Text,
   TextInput,
@@ -24,12 +25,17 @@ import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { changePassword } from '../../../services/authService';
 import {
   createAddress,
+  createCard,
   deleteAddress,
+  deleteCard,
   getProfile,
   listAddresses,
+  listCards,
   updateAddress,
+  updateCard,
   updateProfile,
   type AddressItem,
+  type CardItem,
 } from '../../../services/userService';
 import './profile.css';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
@@ -56,6 +62,23 @@ interface AddressDraft {
   city: string;
   isDefault: boolean;
 }
+
+// Borrador de una tarjeta; el vencimiento se guarda como YYYY-MM.
+interface CardDraft {
+  id: number | null;
+  holderName: string;
+  brand: string;
+  cardType: string;
+  last4: string;
+  expirationMonth: string;
+  isDefault: boolean;
+}
+
+// La fecha ISO completa (YYYY-MM-DD) se muestra como mes (YYYY-MM).
+const toMonthValue = (value: string) => value.slice(0, 7);
+
+// El backend espera DateOnly: el mes elegido se envía como el día 1.
+const toExpirationDate = (value: string) => (value ? `${value}-01` : '');
 
 // Convierte el texto vacío en null, como espera el backend.
 const orNull = (value: string) => (value.trim() ? value.trim() : null);
@@ -106,6 +129,11 @@ function Profile() {
   // dirección en alta o edición (null = ventana cerrada)
   const [addressDraft, setAddressDraft] = useState<AddressDraft | null>(null);
   const [isSavingAddress, setIsSavingAddress] = useState(false);
+  // tarjetas guardadas del cliente (el modelo soporta más de una)
+  const [cards, setCards] = useState<CardItem[]>([]);
+  // tarjeta en alta o edición (null = ventana cerrada)
+  const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
+  const [isSavingCard, setIsSavingCard] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState('');
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(emptyPasswordForm);
@@ -139,8 +167,12 @@ function Profile() {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([getProfile(), listAddresses().catch(() => [])])
-      .then(([profile, addresses]) => {
+    Promise.all([
+      getProfile(),
+      listAddresses().catch(() => []),
+      listCards().catch(() => []),
+    ])
+      .then(([profile, addresses, cards]) => {
         if (cancelled) return;
 
         setForm((current) => ({
@@ -153,6 +185,7 @@ function Profile() {
           phone: profile.phone ?? '',
         }));
         setAddresses(addresses);
+        setCards(cards);
       })
       .catch((caught: unknown) => {
         if (!cancelled) {
@@ -222,6 +255,81 @@ function Profile() {
     } catch (error) {
       setProfileError(
         error instanceof Error ? error.message : 'No se pudo eliminar la dirección.'
+      );
+    }
+  };
+
+  // Abre la ventana para agregar una tarjeta nueva.
+  const handleNewCard = () => {
+    setCardDraft({
+      id: null,
+      holderName: form.firstName ? `${form.firstName} ${form.firstSurname}`.trim() : '',
+      brand: '',
+      cardType: 'CREDIT',
+      last4: '',
+      expirationMonth: '',
+      isDefault: cards.length === 0,
+    });
+  };
+
+  // Abre la ventana con los datos editables de la tarjeta elegida.
+  const handleSelectCard = (card: CardItem) => {
+    setCardDraft({
+      id: card.id,
+      holderName: card.holderName,
+      brand: card.brand,
+      cardType: card.cardType,
+      last4: card.last4,
+      expirationMonth: toMonthValue(card.expirationDate),
+      isDefault: card.isDefault,
+    });
+  };
+
+  // Guarda la tarjeta nueva o la editada y refresca la lista.
+  const handleSaveCard = async () => {
+    if (!cardDraft || isSavingCard) return;
+    if (!cardDraft.holderName.trim() || !cardDraft.expirationMonth) return;
+
+    setIsSavingCard(true);
+    setProfileError('');
+    try {
+      if (cardDraft.id === null) {
+        await createCard({
+          holderName: cardDraft.holderName.trim(),
+          brand: cardDraft.brand.trim(),
+          cardType: cardDraft.cardType,
+          last4: cardDraft.last4.trim(),
+          expirationDate: toExpirationDate(cardDraft.expirationMonth),
+          isDefault: cardDraft.isDefault,
+        });
+      } else {
+        await updateCard(cardDraft.id, {
+          holderName: cardDraft.holderName.trim(),
+          expirationDate: toExpirationDate(cardDraft.expirationMonth),
+          isDefault: cardDraft.isDefault,
+        });
+      }
+
+      setCardDraft(null);
+      setCards(await listCards());
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'No se pudo guardar la tarjeta.'
+      );
+    } finally {
+      setIsSavingCard(false);
+    }
+  };
+
+  // Borra la tarjeta elegida y refresca la lista.
+  const handleDeleteCard = async (card: CardItem) => {
+    setProfileError('');
+    try {
+      await deleteCard(card.id);
+      setCards(await listCards());
+    } catch (error) {
+      setProfileError(
+        error instanceof Error ? error.message : 'No se pudo eliminar la tarjeta.'
       );
     }
   };
@@ -491,6 +599,69 @@ function Profile() {
             </Stack>
           </Paper>
 
+          {/* Tarjetas guardadas: se pueden agregar, editar y borrar */}
+          <Paper p="md" radius="md" withBorder>
+            <Group justify="space-between" align="center" mb={4}>
+              <Title order={5}>Mis tarjetas</Title>
+              <Button
+                size="compact-sm"
+                variant="light"
+                leftSection={<IconPlus size={14} />}
+                onClick={handleNewCard}
+              >
+                Nueva
+              </Button>
+            </Group>
+            <Text size="xs" c="dimmed" mb="sm">
+              Solo se guardan los últimos 4 dígitos; nunca el número completo ni el CVV.
+            </Text>
+
+            {cards.length === 0 && (
+              <Text size="xs" c="dimmed">
+                Todavía no tienes tarjetas guardadas.
+              </Text>
+            )}
+
+            <Stack gap="xs">
+              {cards.map((card) => (
+                <Group key={card.id} justify="space-between" align="center" wrap="nowrap">
+                  <div>
+                    <Text size="sm" fw={500}>
+                      {card.maskedNumber}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {card.brand} · {card.cardType === 'CREDIT' ? 'Crédito' : 'Débito'} ·
+                      Vence {toMonthValue(card.expirationDate)}
+                    </Text>
+                    {card.isDefault && (
+                      <Badge size="xs" variant="light" color="teal">
+                        Predeterminada
+                      </Badge>
+                    )}
+                  </div>
+                  <Group gap={4} wrap="nowrap">
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      onClick={() => handleSelectCard(card)}
+                    >
+                      Editar
+                    </Button>
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      color="red"
+                      aria-label={`Eliminar tarjeta ${card.last4}`}
+                      onClick={() => void handleDeleteCard(card)}
+                    >
+                      <IconTrash size={14} />
+                    </ActionIcon>
+                  </Group>
+                </Group>
+              ))}
+            </Stack>
+          </Paper>
+
         </Stack>
       </div>
       {/* Ventana de alta y edición de direcciones */}
@@ -541,6 +712,105 @@ function Profile() {
               onClick={() => void handleSaveAddress()}
             >
               Guardar dirección
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Ventana de alta y edición de tarjetas */}
+      <Modal
+        opened={cardDraft !== null}
+        onClose={() => setCardDraft(null)}
+        title={cardDraft?.id === null ? 'Nueva tarjeta' : 'Editar tarjeta'}
+        centered
+      >
+        <Stack gap="sm">
+          <TextInput
+            label="Titular"
+            placeholder="Nombre como aparece en la tarjeta"
+            value={cardDraft?.holderName ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setCardDraft((current) =>
+                current ? { ...current, holderName: value } : current
+              );
+            }}
+            required
+          />
+          <TextInput
+            label="Marca"
+            placeholder="Ej. Visa, Mastercard"
+            value={cardDraft?.brand ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setCardDraft((current) => (current ? { ...current, brand: value } : current));
+            }}
+            disabled={cardDraft?.id !== null}
+            required
+          />
+          <Select
+            label="Tipo"
+            data={[
+              { value: 'CREDIT', label: 'Crédito' },
+              { value: 'DEBIT', label: 'Débito' },
+            ]}
+            value={cardDraft?.cardType ?? null}
+            onChange={(value) => {
+              if (!value) return;
+              setCardDraft((current) => (current ? { ...current, cardType: value } : current));
+            }}
+            allowDeselect={false}
+            disabled={cardDraft?.id !== null}
+            required
+          />
+          <TextInput
+            label="Últimos 4 dígitos"
+            placeholder="1234"
+            maxLength={4}
+            value={cardDraft?.last4 ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value.replace(/\D/g, '');
+              setCardDraft((current) => (current ? { ...current, last4: value } : current));
+            }}
+            disabled={cardDraft?.id !== null}
+            required
+          />
+          <TextInput
+            label="Vencimiento"
+            type="month"
+            value={cardDraft?.expirationMonth ?? ''}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setCardDraft((current) =>
+                current ? { ...current, expirationMonth: value } : current
+              );
+            }}
+            required
+          />
+          <Checkbox
+            label="Usar como tarjeta predeterminada"
+            checked={cardDraft?.isDefault ?? false}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setCardDraft((current) => (current ? { ...current, isDefault: checked } : current));
+            }}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setCardDraft(null)}>
+              Cancelar
+            </Button>
+            <Button
+              loading={isSavingCard}
+              disabled={
+                !cardDraft ||
+                !cardDraft.holderName.trim() ||
+                !cardDraft.expirationMonth ||
+                (cardDraft.id === null &&
+                  (!cardDraft.brand.trim() || !/^\d{4}$/.test(cardDraft.last4)))
+              }
+              onClick={() => void handleSaveCard()}
+            >
+              Guardar tarjeta
             </Button>
           </Group>
         </Stack>
