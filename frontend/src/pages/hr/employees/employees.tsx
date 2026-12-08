@@ -23,6 +23,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import {
   IconAlertCircle,
+  IconArrowsExchange,
   IconLogin2,
   IconLogout,
   IconPencil,
@@ -32,9 +33,11 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { listAreas, listStores } from '../../../services/adminService';
 import {
+  changeEmployeePosition,
   getEmployee,
   hireEmployee,
   listEmployees,
@@ -77,6 +80,15 @@ interface EditDraft {
   secondSurname: string;
   email: string;
   phone: string;
+}
+
+// Borrador para mover, ascender o destituir a un empleado.
+interface ChangeDraft {
+  positionId: string;
+  storeId: string;
+  workAreaId: string;
+  salary: number;
+  effectiveDate: string;
 }
 
 // Opción simple para los selectores.
@@ -152,11 +164,26 @@ function Employees() {
   const [editOpened, { open: openEdit, close: closeEdit }] = useDisclosure(false);
   const [terminateOpened, { open: openTerminate, close: closeTerminate }] =
     useDisclosure(false);
+  const [changeOpened, { open: openChange, close: closeChange }] = useDisclosure(false);
   const [hireDraft, setHireDraft] = useState<HireDraft>(emptyHire);
   const [editDraft, setEditDraft] = useState<EditDraft>(emptyEdit);
+  const [changeTarget, setChangeTarget] = useState<EmployeeListItem | null>(null);
+  const [changeDraft, setChangeDraft] = useState<ChangeDraft>({
+    positionId: '',
+    storeId: '',
+    workAreaId: '',
+    salary: 0,
+    effectiveDate: '',
+  });
   const [terminateTarget, setTerminateTarget] = useState<EmployeeListItem | null>(null);
   const [terminateReason, setTerminateReason] = useState('');
   const [savingAttendanceId, setSavingAttendanceId] = useState<number | null>(null);
+
+  // Permisos de la sesión: cada botón llama a un endpoint con su propio permiso.
+  const { hasPermission } = useAuth();
+  const canHire = hasPermission('hr.create');
+  const canUpdate = hasPermission('hr.update');
+  const canTerminate = hasPermission('hr.delete');
 
   // Trae la plantilla y los catálogos que necesita el formulario.
   const loadData = useCallback(async () => {
@@ -323,6 +350,54 @@ function Employees() {
     }
   };
 
+  // Abre el cambio de cargo con la asignación vigente precargada.
+  const handleOpenChange = async (row: EmployeeListItem) => {
+    setError(null);
+    try {
+      const detail = await getEmployee(row.id);
+      const current = detail.currentAssignment;
+      setChangeTarget(row);
+      setChangeDraft({
+        positionId: current ? String(current.positionId) : '',
+        storeId: current?.storeId ? String(current.storeId) : '',
+        workAreaId: current?.workAreaId ? String(current.workAreaId) : '',
+        salary: current?.salary ?? row.salary,
+        effectiveDate: '',
+      });
+      openChange();
+    } catch (detailError) {
+      setError(
+        detailError instanceof Error ? detailError.message : 'No se pudo abrir el empleado.'
+      );
+    }
+  };
+
+  // Mueve, asciende o destituye: cierra la asignación y abre la nueva.
+  const handleSaveChange = async () => {
+    if (!changeTarget || !changeDraft.positionId || saving) return;
+
+    setSaving(true);
+    setError(null);
+    try {
+      await changeEmployeePosition(changeTarget.id, {
+        positionId: Number(changeDraft.positionId),
+        storeId: changeDraft.storeId ? Number(changeDraft.storeId) : null,
+        workAreaId: changeDraft.workAreaId ? Number(changeDraft.workAreaId) : null,
+        salary: changeDraft.salary,
+        effectiveDate: changeDraft.effectiveDate || null,
+      });
+      closeChange();
+      setChangeTarget(null);
+      await loadData();
+    } catch (changeError) {
+      setError(
+        changeError instanceof Error ? changeError.message : 'No se pudo cambiar el cargo.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Abre el despido del empleado seleccionado.
   const handleOpenTerminate = (row: EmployeeListItem) => {
     setTerminateTarget(row);
@@ -394,9 +469,11 @@ function Employees() {
             Plantilla por área y tienda con su puesto, ingreso y situación laboral.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
-          Nuevo empleado
-        </Button>
+        {canHire && (
+          <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
+            Nuevo empleado
+          </Button>
+        )}
       </header>
 
       {error && (
@@ -525,23 +602,38 @@ function Employees() {
                       >
                         <IconLogout size={16} />
                       </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Editar ${row.fullName}`}
-                        onClick={() => void handleEdit(row)}
-                      >
-                        <IconPencil size={16} />
-                      </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Despedir ${row.fullName}`}
-                        onClick={() => handleOpenTerminate(row)}
-                        disabled={!row.active}
-                      >
-                        <IconUserOff size={16} />
-                      </ActionIcon>
+                      {canUpdate && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="grape"
+                          aria-label={`Cambiar cargo de ${row.fullName}`}
+                          title="Cambiar cargo, tienda o sueldo"
+                          onClick={() => void handleOpenChange(row)}
+                        >
+                          <IconArrowsExchange size={16} />
+                        </ActionIcon>
+                      )}
+                      {canUpdate && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Editar ${row.fullName}`}
+                          onClick={() => void handleEdit(row)}
+                        >
+                          <IconPencil size={16} />
+                        </ActionIcon>
+                      )}
+                      {canTerminate && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Despedir ${row.fullName}`}
+                          onClick={() => handleOpenTerminate(row)}
+                          disabled={!row.active}
+                        >
+                          <IconUserOff size={16} />
+                        </ActionIcon>
+                      )}
                     </Group>
                   </Table.Td>
                 </Table.Tr>
@@ -805,6 +897,89 @@ function Employees() {
             </Button>
             <Button color="red" onClick={() => void handleTerminate()} loading={saving}>
               Despedir
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      {/* Cambio de cargo, tienda, área o sueldo */}
+      <Modal
+        opened={changeOpened}
+        onClose={closeChange}
+        title={changeTarget ? `Cambiar cargo de ${changeTarget.fullName}` : 'Cambiar cargo'}
+        centered
+      >
+        <Stack gap="sm">
+          <Text size="xs" c="dimmed">
+            Se cierra la asignación vigente y se abre una nueva con estos datos. Sirve para
+            mover, ascender o destituir al empleado.
+          </Text>
+          <Select
+            label="Cargo"
+            data={positions.map((position) => ({
+              value: String(position.id),
+              label: `${position.name} · ${position.roleName}`,
+            }))}
+            value={changeDraft.positionId || null}
+            onChange={(value) =>
+              setChangeDraft((current) => ({ ...current, positionId: value ?? '' }))
+            }
+            searchable
+            allowDeselect={false}
+            required
+          />
+          <Select
+            label="Tienda"
+            data={storeOptions}
+            value={changeDraft.storeId || null}
+            onChange={(value) =>
+              setChangeDraft((current) => ({ ...current, storeId: value ?? '' }))
+            }
+            searchable
+            clearable
+          />
+          <Select
+            label="Área"
+            data={areaOptions}
+            value={changeDraft.workAreaId || null}
+            onChange={(value) =>
+              setChangeDraft((current) => ({ ...current, workAreaId: value ?? '' }))
+            }
+            searchable
+            clearable
+          />
+          <NumberInput
+            label="Salario"
+            min={0}
+            thousandSeparator=","
+            prefix="$"
+            value={changeDraft.salary}
+            onChange={(value) =>
+              setChangeDraft((current) => ({ ...current, salary: toNumber(value) }))
+            }
+          />
+          <TextInput
+            type="date"
+            label="Fecha efectiva"
+            description="Si se deja vacía, el cambio rige desde hoy."
+            value={changeDraft.effectiveDate}
+            onChange={(event) =>
+              setChangeDraft((current) => ({
+                ...current,
+                effectiveDate: event.currentTarget.value,
+              }))
+            }
+          />
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={closeChange}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => void handleSaveChange()}
+              loading={saving}
+              disabled={!changeDraft.positionId}
+            >
+              Guardar cambio
             </Button>
           </Group>
         </Stack>

@@ -28,6 +28,8 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
+import { GLOBAL_ADMIN_ROLES, hasAnyRole } from '../../../navigation/access';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   createArea,
@@ -67,6 +69,10 @@ function Areas() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { user } = useAuth();
+  // El jefe de área puede ver su área, pero crearla o editarla es decisión nacional.
+  const canManageAreas = hasAnyRole(user?.roles, GLOBAL_ADMIN_ROLES);
 
   const [rows, setRows] = useState<AreaListItem[]>([]);
   // opciones del selector de país del formulario
@@ -195,9 +201,11 @@ function Areas() {
             Sectores que agrupan tiendas y personal bajo un jefe de área.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
-          Nueva área
-        </Button>
+        {canManageAreas && (
+          <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
+            Nueva área
+          </Button>
+        )}
       </header>
 
       {error && (
@@ -291,24 +299,26 @@ function Areas() {
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Group gap={4} justify="flex-end" wrap="nowrap">
-                      <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Editar área ${row.name}`}
-                        onClick={() => handleEdit(row)}
-                      >
-                        <IconPencil size={16} />
-                      </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Desactivar área ${row.name}`}
-                        onClick={() => void handleDelete(row)}
-                      >
-                        <IconTrash size={16} />
-                      </ActionIcon>
-                    </Group>
+                    {canManageAreas && (
+                      <Group gap={4} justify="flex-end" wrap="nowrap">
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Editar área ${row.name}`}
+                          onClick={() => handleEdit(row)}
+                        >
+                          <IconPencil size={16} />
+                        </ActionIcon>
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Desactivar área ${row.name}`}
+                          onClick={() => void handleDelete(row)}
+                        >
+                          <IconTrash size={16} />
+                        </ActionIcon>
+                      </Group>
+                    )}
                   </Table.Td>
                 </Table.Tr>
               ))}

@@ -408,7 +408,8 @@ public sealed class HrService
                         history.EmployeeId == employee.Id &&
                         history.Active &&
                         history.LastDate == null &&
-                        history.WorkAreaId == tokenAreaId));
+                        (history.WorkAreaId == tokenAreaId ||
+                         (history.StoreId != null && history.Store!.WorkAreaId == tokenAreaId))));
             }
             else
             {
@@ -946,6 +947,21 @@ public sealed class HrService
             }
         }
 
+        if (dto.WorkAreaId.HasValue)
+        {
+            var areaExists = await _db.WorkAreas
+                .AnyAsync(area => area.Id == dto.WorkAreaId.Value && area.Active, ct);
+            if (!areaExists)
+            {
+                return ServiceResult<EmployeeDetailDto>.Fail(404, "Área no encontrada", "El área indicada no existe o está inactiva.");
+            }
+
+            if (!scope.AllowsArea(dto.WorkAreaId.Value))
+            {
+                return ServiceResult<EmployeeDetailDto>.Fail(403, "Fuera de alcance", "El área no pertenece a tu alcance.");
+            }
+        }
+
         var current = await _db.PositionHistorials
             .FirstOrDefaultAsync(history =>
                 history.EmployeeId == employeeId && history.Active && history.LastDate == null, ct);
@@ -1388,7 +1404,12 @@ public sealed class HrService
         var current = await _db.PositionHistorials.AsNoTracking()
             .Where(history =>
                 history.EmployeeId == employeeId && history.Active && history.LastDate == null)
-            .Select(history => new { history.StoreId, history.WorkAreaId })
+            .Select(history => new
+            {
+                history.StoreId,
+                history.WorkAreaId,
+                StoreAreaId = history.Store != null ? (int?)history.Store.WorkAreaId : null
+            })
             .FirstOrDefaultAsync(ct);
 
         if (current is null)
@@ -1399,7 +1420,7 @@ public sealed class HrService
         return scope.Scope switch
         {
             DataScope.Store => current.StoreId.HasValue && current.StoreId == scope.StoreId,
-            DataScope.Area => current.WorkAreaId.HasValue && current.WorkAreaId == scope.AreaId,
+            DataScope.Area => current.WorkAreaId == scope.AreaId || current.StoreAreaId == scope.AreaId,
             _ => false
         };
     }

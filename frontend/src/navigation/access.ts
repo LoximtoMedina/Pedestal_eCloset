@@ -34,6 +34,12 @@ export const NATIONAL_DASHBOARD_ROLES = [
   ROLE.national,
 ] as const;
 
+// Administración: jefes con alcance de organización (sin el jefe de tienda).
+export const ADMIN_ROLES = [ROLE.admin, ROLE.national, ROLE.area] as const;
+
+// Configuración global: países, productos, roles y tablas.
+export const GLOBAL_ADMIN_ROLES = [ROLE.admin, ROLE.national] as const;
+
 // Punto de venta: personal operativo y sus superiores.
 export const POS_ROLES = [
   ROLE.admin,

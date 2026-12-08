@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
 import {
+  ADMIN_ROLES,
   AREA_DASHBOARD_ROLES,
+  GLOBAL_ADMIN_ROLES,
   NATIONAL_DASHBOARD_ROLES,
   POS_ROLES,
   STORE_DASHBOARD_ROLES,
@@ -203,14 +205,51 @@ function AppRoutes() {
         <Route element={<DashboardLayout />}>
           <Route path="/dashboard" element={<Navigate to={dashboardTarget} replace />} />
 
-          {/* Admin */}
-          <Route element={<ProtectedRoute requiredPermission="security.read" />}>
+          {/* Admin: cada pantalla exige el permiso y el alcance que usa su API */}
+          <Route
+            element={
+              <ProtectedRoute requiredPermission="finance.read" requiredRoles={ADMIN_ROLES} />
+            }
+          >
             <Route path="/admin/summary" element={<SummaryAdmin />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="catalog.read"
+                requiredRoles={GLOBAL_ADMIN_ROLES}
+              />
+            }
+          >
             <Route path="/admin/products" element={<ProductsAdmin />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="security.read"
+                requiredRoles={GLOBAL_ADMIN_ROLES}
+              />
+            }
+          >
             <Route path="/admin/tables" element={<TablesManager />} />
-            <Route path="/admin/nations" element={<NationsAdmin />} />
-            <Route path="/admin/areas" element={<AreasAdmin />} />
             <Route path="/admin/roles" element={<RolesAdmin />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute
+                requiredPermission="store.read"
+                requiredRoles={GLOBAL_ADMIN_ROLES}
+              />
+            }
+          >
+            <Route path="/admin/nations" element={<NationsAdmin />} />
+          </Route>
+          <Route
+            element={
+              <ProtectedRoute requiredPermission="store.read" requiredRoles={ADMIN_ROLES} />
+            }
+          >
+            <Route path="/admin/areas" element={<AreasAdmin />} />
             <Route path="/admin/stores" element={<StoresAdmin />} />
           </Route>
 

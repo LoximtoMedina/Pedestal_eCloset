@@ -471,6 +471,13 @@ public sealed class AdminService
     public async Task<ServiceResult<AreaListItemDto>> CreateAreaAsync(
         AreaUpsertDto dto, ClaimsPrincipal user, CancellationToken ct = default)
     {
+        // Crear áreas es una decisión global (Admin o Jefe Nacional).
+        if (!ScopeFilter.From(user).IsGlobal)
+        {
+            return ServiceResult<AreaListItemDto>.Fail(
+                403, "Fuera de alcance", "Solo la administración nacional puede crear áreas.");
+        }
+
         var name = dto.Name.Trim();
 
         // Nombre único entre las áreas activas.

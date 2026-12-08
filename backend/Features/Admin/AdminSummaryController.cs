@@ -26,7 +26,7 @@ public sealed class AdminSummaryController : ControllerBase
     /// rango de fechas. Los importes salen de las facturas y egresos activos.
     /// </summary>
     [HttpGet]
-    [Authorize(Policy = PermissionCodes.SecurityRead)]
+    [Authorize(Policy = PermissionCodes.FinanceRead)]
     [ProducesResponseType(typeof(AdminSummaryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Get(

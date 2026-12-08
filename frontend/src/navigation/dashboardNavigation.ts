@@ -16,7 +16,9 @@ import {
 import type { SideBarSection, SideBarSubLink } from '../components/sideBar/sideBar';
 import { useAuth } from '../hooks/authHook';
 import {
+  ADMIN_ROLES,
   AREA_DASHBOARD_ROLES,
+  GLOBAL_ADMIN_ROLES,
   NATIONAL_DASHBOARD_ROLES,
   STORE_DASHBOARD_ROLES,
   hasAnyRole,
@@ -78,15 +80,15 @@ const allNavSections: DashboardNavSection[] = [
   {
     label: 'Administración',
     icon: IconShieldLock,
-    permission: 'security.read',
+    roles: ADMIN_ROLES,
     links: [
       { label: 'Resumen', link: '/admin/summary' },
-      { label: 'Países', link: '/admin/nations' },
-      { label: 'Productos', link: '/admin/products' },
+      { label: 'Países', link: '/admin/nations', roles: GLOBAL_ADMIN_ROLES },
+      { label: 'Productos', link: '/admin/products', roles: GLOBAL_ADMIN_ROLES },
       { label: 'Áreas', link: '/admin/areas' },
       { label: 'Tiendas', link: '/admin/stores' },
-      { label: 'Roles', link: '/admin/roles' },
-      { label: 'Tablas', link: '/admin/tables' },
+      { label: 'Roles', link: '/admin/roles', roles: GLOBAL_ADMIN_ROLES },
+      { label: 'Tablas', link: '/admin/tables', roles: GLOBAL_ADMIN_ROLES },
     ],
   },
   {

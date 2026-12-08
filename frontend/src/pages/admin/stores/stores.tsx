@@ -28,6 +28,7 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   createStore,
@@ -87,6 +88,12 @@ function Stores() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  // El jefe de área crea y edita sus tiendas; desactivarlas queda para el Admin.
+  const canCreateStores = hasPermission('store.create');
+  const canEditStores = hasPermission('store.update');
+  const canDeleteStores = hasPermission('store.delete');
 
   const [rows, setRows] = useState<StoreListItem[]>([]);
   const [areas, setAreas] = useState<AreaListItem[]>([]);
@@ -232,9 +239,11 @@ function Stores() {
             Sucursales, almacenes y tienda virtual con su área asignada.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
-          Nueva tienda
-        </Button>
+        {canCreateStores && (
+          <Button leftSection={<IconPlus size={16} />} onClick={handleCreate}>
+            Nueva tienda
+          </Button>
+        )}
       </header>
 
       {error && (
@@ -353,22 +362,26 @@ function Stores() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4} justify="flex-end" wrap="nowrap">
-                      <ActionIcon
-                        variant="subtle"
-                        color="gray"
-                        aria-label={`Editar tienda ${row.name}`}
-                        onClick={() => handleEdit(row)}
-                      >
-                        <IconPencil size={16} />
-                      </ActionIcon>
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Desactivar tienda ${row.name}`}
-                        onClick={() => void handleDelete(row)}
-                      >
-                        <IconTrash size={16} />
-                      </ActionIcon>
+                      {canEditStores && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Editar tienda ${row.name}`}
+                          onClick={() => handleEdit(row)}
+                        >
+                          <IconPencil size={16} />
+                        </ActionIcon>
+                      )}
+                      {canDeleteStores && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Desactivar tienda ${row.name}`}
+                          onClick={() => void handleDelete(row)}
+                        >
+                          <IconTrash size={16} />
+                        </ActionIcon>
+                      )}
                     </Group>
                   </Table.Td>
                 </Table.Tr>
