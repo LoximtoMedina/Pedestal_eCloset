@@ -14,6 +14,11 @@ public static class PermissionCodes
     public const string PersonUpdate = "person.update";
     public const string PersonDelete = "person.delete";
 
+    public const string CatalogCreate = "catalog.create";
+    public const string CatalogRead = "catalog.read";
+    public const string CatalogUpdate = "catalog.update";
+    public const string CatalogDelete = "catalog.delete";
+
     public const string InventoryCreate = "inventory.create";
     public const string InventoryRead = "inventory.read";
     public const string InventoryUpdate = "inventory.update";

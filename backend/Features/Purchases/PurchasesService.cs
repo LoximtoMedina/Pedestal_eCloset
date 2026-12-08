@@ -29,7 +29,7 @@ public sealed class PurchasesService
 
     /// <summary>Listado paginado con búsqueda por nombre, documento o RTN.</summary>
     public async Task<ServiceResult<PagedResult<SupplierListItemDto>>> GetSuppliersAsync(
-        ClaimsPrincipal user, PagedQuery query, CancellationToken ct = default)
+        ClaimsPrincipal user, PagedQuery query, bool includeInactive = false, CancellationToken ct = default)
     {
         var suppliers = _db.Suppliers
             .AsNoTracking()
@@ -37,7 +37,7 @@ public sealed class PurchasesService
                 .ThenInclude(p => p!.Phones)
             .Include(s => s.LegalEntity)
                 .ThenInclude(l => l!.Phones)
-            .Where(s => s.Active);
+            .Where(s => includeInactive || s.Active);
 
         var search = query.NormalizedSearch;
         if (search is not null)

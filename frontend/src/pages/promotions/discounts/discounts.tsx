@@ -29,6 +29,7 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { formatPrice } from '../../../utils/formatoPrecio';
 import { getCatalog, getCatalogFilters } from '../../../services/shopService';
@@ -114,6 +115,9 @@ function Discounts() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  const canDelete = hasPermission('promotion.delete');
 
   const [rows, setRows] = useState<DiscountItem[]>([]);
   const [impact, setImpact] = useState<DiscountImpact[]>([]);
@@ -495,14 +499,16 @@ function Discounts() {
                         >
                           <IconPencil size={16} />
                         </ActionIcon>
-                        <ActionIcon
-                          variant="subtle"
-                          color="red"
-                          aria-label={`Desactivar descuento ${row.name}`}
-                          onClick={() => void handleDelete(row)}
-                        >
-                          <IconTrash size={16} />
-                        </ActionIcon>
+                        {canDelete && (
+                          <ActionIcon
+                            variant="subtle"
+                            color="red"
+                            aria-label={`Desactivar descuento ${row.name}`}
+                            onClick={() => void handleDelete(row)}
+                          >
+                            <IconTrash size={16} />
+                          </ActionIcon>
+                        )}
                       </Group>
                     </Table.Td>
                   </Table.Tr>

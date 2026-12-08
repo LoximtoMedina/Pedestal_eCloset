@@ -29,6 +29,7 @@ import {
 } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
 import { useStoreScope } from '../../../hooks/useStoreScope';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
@@ -103,6 +104,9 @@ function Suppliers() {
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
 
+  const { hasPermission } = useAuth();
+  const canDelete = hasPermission('purchase.delete');
+
   const [rows, setRows] = useState<SupplierListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +132,7 @@ function Suppliers() {
   const loadSuppliers = useCallback(async () => {
     try {
       setError(null);
-      const page = await listSuppliers({ page: 1, pageSize: 100 });
+      const page = await listSuppliers({ page: 1, pageSize: 100, includeInactive: true });
       setRows(page.items);
     } catch (loadError) {
       setError(
@@ -143,7 +147,7 @@ function Suppliers() {
   useEffect(() => {
     let cancelled = false;
 
-    listSuppliers({ page: 1, pageSize: 100 })
+    listSuppliers({ page: 1, pageSize: 100, includeInactive: true })
       .then((page) => {
         if (!cancelled) setRows(page.items);
       })
@@ -556,14 +560,16 @@ function Suppliers() {
                           </ActionIcon>
                         </Tooltip>
                       )}
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Desactivar proveedor ${row.name}`}
-                        onClick={() => void handleDelete(row)}
-                      >
-                        <IconTrash size={16} />
-                      </ActionIcon>
+                      {canDelete && (
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Desactivar proveedor ${row.name}`}
+                          onClick={() => void handleDelete(row)}
+                        >
+                          <IconTrash size={16} />
+                        </ActionIcon>
+                      )}
                     </Group>
                   </Table.Td>
                 </Table.Tr>

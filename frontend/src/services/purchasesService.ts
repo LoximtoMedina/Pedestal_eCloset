@@ -66,12 +66,13 @@ export interface SupplierPayload {
   city?: string | null;
 }
 
-export function listSuppliers(query: PagedQuery = {}) {
+export function listSuppliers(query: PagedQuery & { includeInactive?: boolean } = {}) {
   return apiGet<PagedResult<SupplierListItem>>(
     `/api/purchases/suppliers${buildQuery({
       page: query.page,
       pageSize: query.pageSize,
       search: query.search,
+      includeInactive: query.includeInactive ? 'true' : undefined,
     })}`
   );
 }

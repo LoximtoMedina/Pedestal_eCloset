@@ -21,6 +21,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { IconAlertCircle, IconArrowsExchange, IconCheck, IconX } from '@tabler/icons-react';
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { listStores } from '../../../services/adminService';
 import {
@@ -74,6 +75,10 @@ function Transfers() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('inventory.create');
+  const canUpdate = hasPermission('inventory.update');
 
   const [board, setBoard] = useState<TransferBoard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -236,13 +241,15 @@ function Transfers() {
               aria-label="Tienda del tablero"
             />
           )}
-          <Button
-            leftSection={<IconArrowsExchange size={16} />}
-            onClick={handleOpenRequest}
-            disabled={!board}
-          >
-            Pedir a otra tienda
-          </Button>
+          {canCreate && (
+            <Button
+              leftSection={<IconArrowsExchange size={16} />}
+              onClick={handleOpenRequest}
+              disabled={!board}
+            >
+              Pedir a otra tienda
+            </Button>
+          )}
         </Group>
       </header>
 
@@ -376,27 +383,31 @@ function Transfers() {
                   <Table.Td>
                     {row.status === 'PENDING' && (
                       <Group gap={4} justify="flex-end" wrap="nowrap">
-                        <Button
-                          size="compact-sm"
-                          variant="light"
-                          color="teal"
-                          leftSection={<IconCheck size={14} />}
-                          onClick={() => void handleApprove(row)}
-                        >
-                          Aprobar
-                        </Button>
-                        <Button
-                          size="compact-sm"
-                          variant="light"
-                          color="red"
-                          leftSection={<IconX size={14} />}
-                          onClick={() => {
-                            setRejectTarget(row);
-                            setRejectNote('');
-                          }}
-                        >
-                          Rechazar
-                        </Button>
+                        {canUpdate && (
+                          <>
+                            <Button
+                              size="compact-sm"
+                              variant="light"
+                              color="teal"
+                              leftSection={<IconCheck size={14} />}
+                              onClick={() => void handleApprove(row)}
+                            >
+                              Aprobar
+                            </Button>
+                            <Button
+                              size="compact-sm"
+                              variant="light"
+                              color="red"
+                              leftSection={<IconX size={14} />}
+                              onClick={() => {
+                                setRejectTarget(row);
+                                setRejectNote('');
+                              }}
+                            >
+                              Rechazar
+                            </Button>
+                          </>
+                        )}
                       </Group>
                     )}
                   </Table.Td>

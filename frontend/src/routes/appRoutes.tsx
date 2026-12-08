@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router';
 import { useAuth, getDashboardRoute } from '../hooks/authHook';
 import {
+  ADMIN_ONLY_ROLES,
   ADMIN_ROLES,
   AREA_DASHBOARD_ROLES,
   GLOBAL_ADMIN_ROLES,
@@ -217,7 +218,7 @@ function AppRoutes() {
             element={
               <ProtectedRoute
                 requiredPermission="catalog.read"
-                requiredRoles={GLOBAL_ADMIN_ROLES}
+                requiredRoles={ADMIN_ONLY_ROLES}
               />
             }
           >
@@ -227,7 +228,7 @@ function AppRoutes() {
             element={
               <ProtectedRoute
                 requiredPermission="security.read"
-                requiredRoles={GLOBAL_ADMIN_ROLES}
+                requiredRoles={ADMIN_ONLY_ROLES}
               />
             }
           >

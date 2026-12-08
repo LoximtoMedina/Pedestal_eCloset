@@ -29,6 +29,7 @@ import {
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import { useStoreScope } from '../../../hooks/useStoreScope';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   createMovement,
@@ -137,6 +138,9 @@ function StockMovements() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('inventory.create');
 
   // Tienda del alcance: la del token o la que elija un jefe de área o superior.
   const {
@@ -315,9 +319,11 @@ function StockMovements() {
             salieron
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
-          Registrar movimiento
-        </Button>
+        {canCreate && (
+          <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
+            Registrar movimiento
+          </Button>
+        )}
       </header>
 
       {error && (

@@ -23,7 +23,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Listado paginado de prendas, con búsqueda por nombre o marca.</summary>
     [HttpGet]
-    [Authorize(Policy = PermissionCodes.SecurityRead)]
+    [Authorize(Policy = PermissionCodes.CatalogRead)]
     [ProducesResponseType(typeof(PagedResult<ProductListItemDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(
         [FromQuery] PagedQuery query, [FromQuery] bool includeInactive, CancellationToken ct)
@@ -34,7 +34,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Tipos de prenda, tallas y colores para los formularios.</summary>
     [HttpGet("catalogs")]
-    [Authorize(Policy = PermissionCodes.SecurityRead)]
+    [Authorize(Policy = PermissionCodes.CatalogRead)]
     [ProducesResponseType(typeof(ProductCatalogsDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCatalogs(CancellationToken ct)
     {
@@ -44,7 +44,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Detalle de una prenda con sus variantes activas.</summary>
     [HttpGet("{id:int}")]
-    [Authorize(Policy = PermissionCodes.SecurityRead)]
+    [Authorize(Policy = PermissionCodes.CatalogRead)]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById([FromRoute] int id, CancellationToken ct)
@@ -55,7 +55,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Registra una prenda nueva.</summary>
     [HttpPost]
-    [Authorize(Policy = PermissionCodes.SecurityCreate)]
+    [Authorize(Policy = PermissionCodes.CatalogCreate)]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] ProductUpsertDto dto, CancellationToken ct)
@@ -66,7 +66,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Actualiza los datos de una prenda.</summary>
     [HttpPut("{id:int}")]
-    [Authorize(Policy = PermissionCodes.SecurityUpdate)]
+    [Authorize(Policy = PermissionCodes.CatalogUpdate)]
     [ProducesResponseType(typeof(ProductDetailDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update(
         [FromRoute] int id, [FromBody] ProductUpsertDto dto, CancellationToken ct)
@@ -77,7 +77,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Borrado lógico de la prenda y de sus variantes.</summary>
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = PermissionCodes.SecurityDelete)]
+    [Authorize(Policy = PermissionCodes.CatalogDelete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Deactivate([FromRoute] int id, CancellationToken ct)
     {
@@ -87,7 +87,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Agrega una variante (talla + color) a la prenda.</summary>
     [HttpPost("{id:int}/variants")]
-    [Authorize(Policy = PermissionCodes.SecurityCreate)]
+    [Authorize(Policy = PermissionCodes.CatalogCreate)]
     [ProducesResponseType(typeof(ProductVariantDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateVariant(
@@ -99,7 +99,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Actualiza el SKU, el precio propio y el stock mínimo de la variante.</summary>
     [HttpPut("{id:int}/variants/{variantId:int}")]
-    [Authorize(Policy = PermissionCodes.SecurityUpdate)]
+    [Authorize(Policy = PermissionCodes.CatalogUpdate)]
     [ProducesResponseType(typeof(ProductVariantDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateVariant(
         [FromRoute] int id, [FromRoute] int variantId, [FromBody] VariantUpsertDto dto, CancellationToken ct)
@@ -110,7 +110,7 @@ public sealed class ProductsController : ControllerBase
 
     /// <summary>Borrado lógico de una variante.</summary>
     [HttpDelete("{id:int}/variants/{variantId:int}")]
-    [Authorize(Policy = PermissionCodes.SecurityDelete)]
+    [Authorize(Policy = PermissionCodes.CatalogDelete)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DeactivateVariant(
         [FromRoute] int id, [FromRoute] int variantId, CancellationToken ct)

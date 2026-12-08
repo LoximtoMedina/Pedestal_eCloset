@@ -23,6 +23,7 @@ import { IconAdjustments, IconAlertCircle, IconSearch } from '@tabler/icons-reac
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import { useStoreScope } from '../../../hooks/useStoreScope';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   assignStock,
@@ -71,6 +72,9 @@ function Stock() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  const canAdjust = hasPermission('inventory.update');
 
   // Tienda del alcance: la del token o la que elija un jefe de área o superior.
   const {
@@ -369,16 +373,18 @@ function Stock() {
                       </Badge>
                     </Table.Td>
                     <Table.Td>
-                      <Group gap={4} justify="flex-end" wrap="nowrap">
-                        <ActionIcon
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Ajustar existencias de ${row.sku}`}
-                          onClick={() => handleOpenAdjust(row)}
-                        >
-                          <IconAdjustments size={16} />
-                        </ActionIcon>
-                      </Group>
+                      {canAdjust && (
+                        <Group gap={4} justify="flex-end" wrap="nowrap">
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Ajustar existencias de ${row.sku}`}
+                            onClick={() => handleOpenAdjust(row)}
+                          >
+                            <IconAdjustments size={16} />
+                          </ActionIcon>
+                        </Group>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 );

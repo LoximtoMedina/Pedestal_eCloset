@@ -30,6 +30,7 @@ import {
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import { useStoreScope } from '../../../hooks/useStoreScope';
+import { useAuth } from '../../../hooks/authHook';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import {
   createCubicle,
@@ -66,6 +67,11 @@ function Racks() {
   // menú lateral filtrado con los permisos de la sesión
   const navSections = useDashboardNavSections();
   useLayoutNavItems(navSections);
+
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('inventory.create');
+  const canUpdate = hasPermission('inventory.update');
+  const canDelete = hasPermission('inventory.delete');
 
   // Tienda del alcance: la del token o la que elija un jefe de área o superior.
   const {
@@ -309,9 +315,11 @@ function Racks() {
             almacenadas · {inactiveCount} inactivas
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
-          Nueva estantería
-        </Button>
+        {canCreate && (
+          <Button leftSection={<IconPlus size={16} />} onClick={handleOpenCreate}>
+            Nueva estantería
+          </Button>
+        )}
       </header>
 
       {error && (
@@ -409,22 +417,26 @@ function Racks() {
                         >
                           <IconBox size={16} />
                         </ActionIcon>
-                        <ActionIcon
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Editar ${rack.rackNumber}`}
-                          onClick={() => handleOpenEdit(rack)}
-                        >
-                          <IconPencil size={16} />
-                        </ActionIcon>
-                        <ActionIcon
-                          variant="subtle"
-                          color="red"
-                          aria-label={`Desactivar ${rack.rackNumber}`}
-                          onClick={() => void handleRemove(rack)}
-                        >
-                          <IconTrash size={16} />
-                        </ActionIcon>
+                        {canUpdate && (
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Editar ${rack.rackNumber}`}
+                            onClick={() => handleOpenEdit(rack)}
+                          >
+                            <IconPencil size={16} />
+                          </ActionIcon>
+                        )}
+                        {canDelete && (
+                          <ActionIcon
+                            variant="subtle"
+                            color="red"
+                            aria-label={`Desactivar ${rack.rackNumber}`}
+                            onClick={() => void handleRemove(rack)}
+                          >
+                            <IconTrash size={16} />
+                          </ActionIcon>
+                        )}
                       </Group>
                     </Table.Td>
                   </Table.Tr>
@@ -535,16 +547,18 @@ function Racks() {
                   <Table.Td>{cubicle.name || '—'}</Table.Td>
                   <Table.Td>{cubicle.totalQuantity}</Table.Td>
                   <Table.Td>
-                    <Group gap={4} justify="flex-end">
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Desactivar cubículo ${cubicle.cubicleNumber}`}
-                        onClick={() => void handleRemoveCubicle(cubicle.id)}
-                      >
-                        <IconTrash size={16} />
-                      </ActionIcon>
-                    </Group>
+                    {canDelete && (
+                      <Group gap={4} justify="flex-end">
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Desactivar cubículo ${cubicle.cubicleNumber}`}
+                          onClick={() => void handleRemoveCubicle(cubicle.id)}
+                        >
+                          <IconTrash size={16} />
+                        </ActionIcon>
+                      </Group>
+                    )}
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -560,27 +574,29 @@ function Racks() {
             </Table.Tbody>
           </Table>
 
-          <Group grow align="end">
-            <TextInput
-              label="Nuevo cubículo"
-              placeholder="C-01"
-              value={cubicleNumber}
-              onChange={(event) => setCubicleNumber(event.currentTarget.value)}
-            />
-            <TextInput
-              label="Nombre"
-              value={cubicleName}
-              onChange={(event) => setCubicleName(event.currentTarget.value)}
-            />
-            <Button
-              leftSection={<IconPlus size={16} />}
-              onClick={() => void handleAddCubicle()}
-              loading={saving}
-              disabled={!cubicleNumber.trim()}
-            >
-              Agregar
-            </Button>
-          </Group>
+          {canCreate && (
+            <Group grow align="end">
+              <TextInput
+                label="Nuevo cubículo"
+                placeholder="C-01"
+                value={cubicleNumber}
+                onChange={(event) => setCubicleNumber(event.currentTarget.value)}
+              />
+              <TextInput
+                label="Nombre"
+                value={cubicleName}
+                onChange={(event) => setCubicleName(event.currentTarget.value)}
+              />
+              <Button
+                leftSection={<IconPlus size={16} />}
+                onClick={() => void handleAddCubicle()}
+                loading={saving}
+                disabled={!cubicleNumber.trim()}
+              >
+                Agregar
+              </Button>
+            </Group>
+          )}
         </Stack>
       </Modal>
     </section>

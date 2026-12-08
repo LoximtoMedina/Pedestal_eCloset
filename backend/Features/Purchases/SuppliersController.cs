@@ -21,9 +21,10 @@ public sealed class SuppliersController : ControllerBase
     [HttpGet]
     [Authorize(Policy = PermissionCodes.PurchaseRead)]
     [ProducesResponseType(typeof(PagedResult<SupplierListItemDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetSuppliers([FromQuery] PagedQuery query, CancellationToken ct)
+    public async Task<IActionResult> GetSuppliers(
+        [FromQuery] PagedQuery query, [FromQuery] bool includeInactive, CancellationToken ct)
     {
-        var result = await _purchasesService.GetSuppliersAsync(User, query, ct);
+        var result = await _purchasesService.GetSuppliersAsync(User, query, includeInactive, ct);
         return this.ToActionResult(result, StatusCodes.Status200OK);
     }
 
