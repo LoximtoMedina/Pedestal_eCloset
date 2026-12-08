@@ -272,7 +272,7 @@ function ProductDetailView({ product }: { product: ClotheDetail }) {
   useEffect(() => {
     let cancelled = false;
 
-    getCatalog({ clotheTypeId: product.clotheTypeId, pageSize: 8 })
+    getCatalog({ clotheTypeIds: String(product.clotheTypeId), pageSize: 8 })
       .then((result) => {
         if (cancelled) return;
         setRelated(result.items.filter((item) => item.id !== product.id).slice(0, 4));

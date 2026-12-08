@@ -6,10 +6,10 @@ import { apiGet, apiPost, apiPut, apiRequest, buildQuery, type PagedResult } fro
 
 // Filtros que acepta GET /api/shop/catalog (CatalogFilterDto).
 export interface CatalogQuery {
-  clotheTypeId?: number;
-  brand?: string;
-  sizeId?: number;
-  colorId?: number;
+  clotheTypeIds?: string;
+  brands?: string;
+  sizeIds?: string;
+  colorIds?: string;
   minPrice?: number;
   maxPrice?: number;
   search?: string;
@@ -81,10 +81,10 @@ export interface CatalogFilters {
 export function getCatalog(query: CatalogQuery = {}) {
   return apiGet<PagedResult<ClotheListItem>>(
     `/api/shop/catalog${buildQuery({
-      clotheTypeId: query.clotheTypeId,
-      brand: query.brand,
-      sizeId: query.sizeId,
-      colorId: query.colorId,
+      clotheTypeIds: query.clotheTypeIds,
+      brands: query.brands,
+      sizeIds: query.sizeIds,
+      colorIds: query.colorIds,
       minPrice: query.minPrice,
       maxPrice: query.maxPrice,
       search: query.search,

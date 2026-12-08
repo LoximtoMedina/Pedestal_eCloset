@@ -88,14 +88,28 @@ public sealed class ShopService
             .Include(c => c.ClotheType)
             .Where(c => c.Active && c.ClotheType.Active);
 
-        if (filter.ClotheTypeId.HasValue)
-            clothes = clothes.Where(c => c.ClotheTypeId == filter.ClotheTypeId.Value);
+        // Los filtros múltiples llegan en listas; los simples siguen funcionando.
+        var typeIds = ParseIds(filter.ClotheTypeIds);
+        if (typeIds.Length == 0 && filter.ClotheTypeId.HasValue)
+            typeIds = [filter.ClotheTypeId.Value];
 
-        if (!string.IsNullOrWhiteSpace(filter.Brand))
-        {
-            var brand = filter.Brand.Trim().ToLowerInvariant();
-            clothes = clothes.Where(c => c.Brand != null && c.Brand.ToLower() == brand);
-        }
+        var brands = ParseValues(filter.Brands, '|');
+        if (brands.Length == 0 && !string.IsNullOrWhiteSpace(filter.Brand))
+            brands = [filter.Brand.Trim().ToLowerInvariant()];
+
+        var sizeIds = ParseIds(filter.SizeIds);
+        if (sizeIds.Length == 0 && filter.SizeId.HasValue)
+            sizeIds = [filter.SizeId.Value];
+
+        var colorIds = ParseIds(filter.ColorIds);
+        if (colorIds.Length == 0 && filter.ColorId.HasValue)
+            colorIds = [filter.ColorId.Value];
+
+        if (typeIds.Length > 0)
+            clothes = clothes.Where(c => typeIds.Contains(c.ClotheTypeId));
+
+        if (brands.Length > 0)
+            clothes = clothes.Where(c => c.Brand != null && brands.Contains(c.Brand.ToLower()));
 
         if (filter.MinPrice.HasValue)
             clothes = clothes.Where(c => c.BasePrice >= filter.MinPrice.Value);
@@ -103,11 +117,16 @@ public sealed class ShopService
         if (filter.MaxPrice.HasValue)
             clothes = clothes.Where(c => c.BasePrice <= filter.MaxPrice.Value);
 
-        if (filter.SizeId.HasValue)
-            clothes = clothes.Where(c => c.ClotheVariants.Any(v => v.Active && v.SizeId == filter.SizeId.Value));
-
-        if (filter.ColorId.HasValue)
-            clothes = clothes.Where(c => c.ClotheVariants.Any(v => v.Active && v.ColorId == filter.ColorId.Value));
+        // Talla y color se combinan en la misma variante cuando ambos están activos.
+        var filterSizes = sizeIds.Length > 0;
+        var filterColors = colorIds.Length > 0;
+        if (filterSizes || filterColors)
+        {
+            clothes = clothes.Where(c => c.ClotheVariants.Any(v =>
+                v.Active &&
+                (!filterSizes || sizeIds.Contains(v.SizeId)) &&
+                (!filterColors || colorIds.Contains(v.ColorId))));
+        }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -252,6 +271,23 @@ public sealed class ShopService
             map[key] = percentage;
         }
     }
+
+    // Convierte "1,2,3" en una lista de ids válidos y sin repetidos.
+    private static int[] ParseIds(string? value) =>
+        ParseValues(value, ',')
+            .Select(part => int.TryParse(part, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToArray();
+
+    // Separa los valores de un filtro múltiple y normaliza las marcas.
+    private static string[] ParseValues(string? value, char separator) =>
+        string.IsNullOrWhiteSpace(value)
+            ? []
+            : value.Split(separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(part => part.ToLowerInvariant())
+                .Distinct()
+                .ToArray();
 
     /// <summary>Detalle de una prenda con sus variantes y la disponibilidad de la tienda virtual.</summary>
     public async Task<ServiceResult<ClotheDetailDto>> GetClotheByIdAsync(int clotheId, CancellationToken ct = default)

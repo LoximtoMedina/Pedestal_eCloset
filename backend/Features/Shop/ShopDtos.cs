@@ -14,6 +14,18 @@ public sealed class CatalogFilterDto
     public decimal? MaxPrice { get; set; }
     public string? Search { get; set; }
 
+    /// <summary>Tipos de prenda separados por coma (filtro múltiple del catálogo).</summary>
+    public string? ClotheTypeIds { get; set; }
+
+    /// <summary>Marcas separadas por barra vertical (filtro múltiple del catálogo).</summary>
+    public string? Brands { get; set; }
+
+    /// <summary>Tallas separadas por coma (filtro múltiple del catálogo).</summary>
+    public string? SizeIds { get; set; }
+
+    /// <summary>Colores separados por coma (filtro múltiple del catálogo).</summary>
+    public string? ColorIds { get; set; }
+
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 20;
 }
