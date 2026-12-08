@@ -276,6 +276,13 @@
   background: var(--surface-2);
 }
 
+/* la pestaña elegida: con --ink crema quedaba texto blanco sobre fondo blanco */
+[data-mantine-color-scheme='dark']
+  :is(.my-orders-tab.is-active, .my-orders-tab.is-active:hover) {
+  background: var(--bronze);
+  color: var(--bone-text);
+}
+
 [data-mantine-color-scheme='dark'] .my-orders-toolbar,
 [data-mantine-color-scheme='dark'] .order-card,
 [data-mantine-color-scheme='dark'] .order-detail {
