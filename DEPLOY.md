@@ -1,92 +1,277 @@
-# Despliegue con Docker
+# Guía de despliegue — Pedestal eCloset
 
-El backend sirve el frontend compilado, así que todo corre en un solo contenedor HTTP.
+El API .NET sirve el frontend compilado. Todo el sistema corre en un contenedor
+HTTP (puerto 8080) y SQL Server corre en otro. Cloudinary es externo.
 
-## Requisitos
+## 1. Arquitectura
 
-- Docker Desktop con Docker Compose v2.
-- Una cuenta de Cloudinary (el almacenamiento de imágenes es externo).
+```
+Internet / proxy HTTPS
+        │
+        ▼
+   api:8080  (ASP.NET + React en wwwroot)
+        │
+        ▼
+   db:1433   (SQL Server 2022)
+        ▲
+        │
+   db-init    (esquema + mejoras + imágenes; termina y se apaga)
+```
 
-## Puesta en marcha
+- `db`: volumen `mssql-data` para que los datos sobrevivan a los reinicios.
+- `db-init`: ejecuta el esquema base, las migraciones de `deploy/db/` y crea el
+  usuario de la aplicación. Es idempotente.
+- `api`: usa el usuario `DB_USER`, no `sa`.
+
+## 2. Requisitos
+
+- Docker Engine 24+ y Docker Compose v2.
+- 2 GB de RAM como mínimo (recomendado 4 GB).
+- Una cuenta de Cloudinary.
+- Opcional: dominio y un proxy (Nginx/Caddy/Traefik) para HTTPS.
+
+## 3. Variables de entorno
 
 ```bash
 cp .env.example .env
-# Edita .env: SA_PASSWORD, DB_PASSWORD, JWT_KEY y Cloudinary
+chmod 600 .env
+```
+
+Edita `.env`:
+
+| Variable | Ejemplo / nota |
+|---|---|
+| `SA_PASSWORD` | Contraseña fuerte para `sa` (solo inicializa la base) |
+| `DB_USER` | `pedestal_app` |
+| `DB_PASSWORD` | Contraseña fuerte del usuario del API |
+| `DB_PORT` | `1433` (cámbialo o no lo expongas en producción) |
+| `API_PORT` | `8080` |
+| `PUBLIC_ORIGIN` | `https://tudominio.com` si hay proxy; si no, `http://localhost:8080` |
+| `JWT_KEY` | Mínimo 32 caracteres. Genera una con `openssl rand -base64 48` |
+| `JWT_ISSUER` | `PedestalApi` |
+| `JWT_AUDIENCE` | `PedestalClient` |
+| `CLOUDINARY_CLOUD_NAME` | Tu cloud name |
+| `CLOUDINARY_API_KEY` | Tu API key |
+| `CLOUDINARY_API_SECRET` | Tu API secret (solo servidor) |
+| `CLOUDINARY_FOLDER` | `pedestal` |
+| `IMAGE_NAME` | `ghcr.io/loximtomedia/pedestal_ecloset:latest` o `pedestal-ecloset:latest` |
+
+> No subas `.env` al repositorio. Ya está en `.gitignore`.
+
+## 4. Primer despliegue
+
+### Opción A — construir la imagen en el servidor
+
+```bash
+git clone https://github.com/LoximtoMedina/Pedestal_eCloset.git
+cd Pedestal_eCloset
+cp .env.example .env
+nano .env
 docker compose up -d --build
+```
+
+### Opción B — usar la imagen publicada en GHCR
+
+1. Espera a que termine el workflow **Build and publish image** en GitHub Actions.
+2. Autentica Docker contra GHCR (si el paquete es privado):
+
+   ```bash
+   echo "$GHCR_TOKEN" | docker login ghcr.io -u TU_USUARIO --password-stdin
+   ```
+
+   El token es un PAT con permiso `read:packages`.
+
+3. En `.env`:
+
+   ```env
+   IMAGE_NAME=ghcr.io/loximtomedia/pedestal_ecloset:latest
+   ```
+
+4. Descarga y levanta (sin compilar):
+
+   ```bash
+   docker pull ghcr.io/loximtomedia/pedestal_ecloset:latest
+   docker compose up -d --no-build
+   ```
+
+### Verificar
+
+```bash
+docker compose ps
+docker compose logs -f db-init   # debe terminar con "Base de datos lista."
+docker compose logs -f api
+curl -I http://localhost:8080
 ```
 
 Abre `http://localhost:8080`.
 
-El arranque es así:
+La primera vez tarda varios minutos: SQL Server arranca, se crea la base y se
+cargan los datos de demostración.
 
-1. `db`: SQL Server 2022 con un volumen persistente (`mssql-data`).
-2. `db-init`: espera a que SQL Server esté listo, ejecuta
-   `backend/query/Pedestal_eCloset.sql`, luego `deploy/db/02-mejoras.sql`
-   (usuario de la aplicación, tablas y vista nuevas) y por último
-   `deploy/db/03-images.sql` (fotos de los productos de demostración).
-3. `api`: espera a que `db-init` termine, arranca el API en el puerto 8080 y
-   sirve el frontend compilado desde `wwwroot`.
+Credenciales de demostración: `admin@pedestal.hn` / `Pedestal.Admin2026`.
+**Cámbialas en cuanto termines el despliegue.**
 
-Comandos útiles:
+## 5. HTTPS y proxy inverso
 
-```bash
-docker compose logs -f api       # ver el API
-docker compose logs -f db-init   # ver la inicialización
-docker compose down              # detener
-docker compose down -v           # detener y borrar la base (¡se pierden datos!)
+El contenedor escucha HTTP. En producción ponlo detrás de un proxy y termina el
+TLS allí. El API ya respeta `X-Forwarded-Proto` y `X-Forwarded-For`.
+
+### Nginx
+
+```nginx
+server {
+    listen 80;
+    server_name tudominio.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name tudominio.com;
+
+    ssl_certificate     /etc/letsencrypt/live/tudominio.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tudominio.com/privkey.pem;
+
+    # La subida de imágenes admite hasta 8 MB.
+    client_max_body_size 10M;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
 ```
 
-## Variables de entorno (`.env`)
+### Caddy
 
-| Variable | Para qué |
-|---|---|
-| `SA_PASSWORD` | Contraseña de `sa`, solo para inicializar la base |
-| `DB_USER` / `DB_PASSWORD` | Usuario que usa el API (se crea en `02-mejoras.sql`) |
-| `DB_PORT` | Puerto del host para SSMS (por defecto 1433) |
-| `API_PORT` | Puerto público del API/frontend (por defecto 8080) |
-| `PUBLIC_ORIGIN` | Origen permitido por CORS si pones un proxy/dominio |
-| `JWT_KEY` | Clave de firma del JWT (mínimo 32 caracteres) |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | Emisor y audiencia del token |
-| `CLOUDINARY_*` | Credenciales de Cloudinary |
-| `IMAGE_NAME` | Etiqueta de la imagen local o de GHCR |
-
-No subas `.env` al repositorio (ya está en `.gitignore`).
-
-## HTTPS
-
-El contenedor escucha HTTP en 8080. Para producción ponlo detrás de Nginx,
-Caddy, Traefik o el proxy del hosting y termina allí el TLS. El backend ya
-procesa `X-Forwarded-For` y `X-Forwarded-Proto`.
-
-## GitHub Container Registry (GHCR)
-
-El workflow `.github/workflows/docker-publish.yml` compila la imagen y la publica
-en GHCR en cada push a `main`, `restructuring`, tags `v*` o ejecución manual.
-
-- Imagen: `ghcr.io/<owner>/<repo>` (el workflow la pasa a minúsculas).
-- Tags: rama, `sha-...` y `latest` en la rama por defecto.
-- Usa el `GITHUB_TOKEN` del repositorio; no hay que crear secretos extra.
-- En GitHub: **Settings → Actions → General → Workflow permissions** debe permitir
-  lectura y escritura de paquetes (`Read and write permissions`).
-
-Para usar la imagen publicada:
-
-```bash
-docker pull ghcr.io/<owner>/<repo>:latest
+```caddyfile
+tudominio.com {
+    reverse_proxy 127.0.0.1:8080
+}
 ```
 
-Y en `.env`:
+Después del proxy, actualiza en `.env`:
 
 ```env
-IMAGE_NAME=ghcr.io/<owner>/<repo>:latest
+PUBLIC_ORIGIN=https://tudominio.com
 ```
 
-## Notas
+y reinicia el API:
 
-- La base se inicializa con los datos de demostración del script.
-- El frontend local sigue usando Vite (`npm run dev`); la copia estática solo se
-  genera dentro de la imagen Docker.
-- Si cambias el esquema, agrega la migración a `deploy/db/02-mejoras.sql` y
-  recrea el contenedor de inicialización: `docker compose up -d --build`.
-- Si agregas una migración que no es idempotente, borra el volumen
-  (`docker compose down -v`) antes de volver a levantar.
+```bash
+docker compose up -d
+```
+
+## 6. Seguridad
+
+- No expongas SQL Server a Internet. En producción, quita el mapeo de `DB_PORT`
+  o bíndalo a localhost:
+
+  ```yaml
+  ports:
+    - "127.0.0.1:${DB_PORT:-1433}:1433"
+  ```
+
+- Si el proxy corre en el mismo servidor, haz lo mismo con el API:
+
+  ```yaml
+  ports:
+    - "127.0.0.1:${API_PORT:-8080}:8080"
+  ```
+
+- Abre solo 80/443 en el firewall.
+- Usa contraseñas distintas para `sa` y `DB_USER`.
+- `JWT_KEY` debe ser larga y única; cambiarla invalida las sesiones actuales.
+- No pongas secretos en `appsettings.json`.
+- Cambia la contraseña del admin de demostración.
+- Haz copias de seguridad de la base y del volumen de Cloudinary.
+
+## 7. Actualizar la aplicación
+
+### Construyendo en el servidor
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+### Con la imagen de GHCR
+
+```bash
+docker compose pull
+docker compose up -d --no-build
+```
+
+`db-init` vuelve a ejecutarse y aplica las migraciones de `deploy/db/`. Si una
+migración no es idempotente, haz un backup antes.
+
+## 8. Copias de seguridad
+
+Backup de SQL Server:
+
+```bash
+docker compose exec -T db /opt/mssql-tools18/bin/sqlcmd \
+  -S localhost -U sa -P "$SA_PASSWORD" -C \
+  -Q "BACKUP DATABASE Pedestal_eCloset TO DISK='/var/opt/mssql/backup/pedestal.bak' WITH INIT"
+
+docker compose cp db:/var/opt/mssql/backup/pedestal.bak ./pedestal.bak
+```
+
+Restaurar:
+
+```bash
+docker compose cp ./pedestal.bak db:/var/opt/mssql/backup/pedestal.bak
+docker compose exec -T db /opt/mssql-tools18/bin/sqlcmd \
+  -S localhost -U sa -P "$SA_PASSWORD" -C \
+  -Q "RESTORE DATABASE Pedestal_eCloset FROM DISK='/var/opt/mssql/backup/pedestal.bak' WITH REPLACE"
+```
+
+Los datos persistentes están en el volumen `mssql-data`. Un
+`docker compose down -v` borra todo; úsalo solo en desarrollo.
+
+## 9. GitHub Actions / GHCR
+
+Workflow: `.github/workflows/docker-publish.yml`.
+
+- Se ejecuta en push a `main`, `restructuring`, tags `v*` y manualmente.
+- Publica `ghcr.io/<owner>/<repo>` (nombre en minúsculas).
+- Tags: rama, `sha-...` y `latest` en la rama por defecto.
+- Usa `GITHUB_TOKEN`; no hace falta configurar secretos.
+- Requiere **Settings → Actions → General → Workflow permissions →
+  Read and write permissions**.
+
+Imagen actual:
+
+```
+ghcr.io/loximtomedia/pedestal_ecloset:latest
+```
+
+## 10. Problemas frecuentes
+
+| Síntoma | Qué revisar |
+|---|---|
+| `db-init` falla | `docker compose logs db-init`; contraseña de `sa`, que SQL Server esté listo, rutas de `deploy/db`. |
+| `Login failed for user 'pedestal_app'` | `db-init` no terminó o `DB_PASSWORD` cambió; recrea el volumen o vuelve a correr `02-mejoras.sql`. |
+| El API no arranca | Falta `JWT_KEY` o `ConnectionStrings__DefaultConnection`; revisa `docker compose logs api`. |
+| 502 Bad Gateway | El proxy apunta a un puerto equivocado o el API no está arriba. |
+| 404 al recargar una ruta | Falta `wwwroot` en la imagen o no se copió `frontend/dist`; revisa el Dockerfile. |
+| Imágenes no suben | Faltan las variables `CLOUDINARY_*` o la carpeta no existe en Cloudinary. |
+| No cargan estilos | El build del frontend no se copió a `wwwroot`; revisa que `frontend/dist/assets` exista en el contenedor. |
+| 403 / Forbidden | El rol del usuario no tiene el permiso; revisa `RolePermission` y el alcance del token. |
+| CORS | Si el frontend está en otro dominio, ajusta `PUBLIC_ORIGIN`. |
+| Puerto ocupado | Cambia `API_PORT` o `DB_PORT` en `.env`. |
+
+## 11. Comandos útiles
+
+```bash
+docker compose ps
+docker compose logs -f api
+docker compose logs -f db-init
+docker compose restart api
+docker compose down
+docker compose down -v          # borra la base (solo desarrollo)
+docker compose exec db /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C
+```
