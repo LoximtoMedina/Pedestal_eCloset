@@ -23,6 +23,7 @@ import { useDisclosure } from '@mantine/hooks';
 import {
   IconAlertCircle,
   IconBan,
+  IconCheck,
   IconEye,
   IconPlus,
   IconSearch,
@@ -34,16 +35,19 @@ import { useDashboardNavSections } from '../../../navigation/dashboardNavigation
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
 import { formatPrice } from '../../../utils/formatoPrecio';
 import { listStores } from '../../../services/adminService';
+import { listRacks } from '../../../services/inventoryService';
 import {
   cancelPurchaseOrder,
   createPurchaseOrder,
   getPurchaseOrder,
   listPurchaseOrders,
   listSuppliers,
+  receivePurchaseOrder,
   sendPurchaseOrder,
   type PurchaseOrderDetail,
   type PurchaseOrderListItem,
   type PurchaseOrderStatus,
+  type ReceiveOrderLinePayload,
 } from '../../../services/purchasesService';
 import { getCatalog, getClothe } from '../../../services/shopService';
 import './purchaseOrders.css';
@@ -445,6 +449,21 @@ function PurchaseOrders() {
   const [detail, setDetail] = useState<PurchaseOrderDetail | null>(null);
   const [working, setWorking] = useState(false);
 
+  // recepción de la orden (SENT → RECEIVED): una fila por línea
+  const [receiveOpened, { open: openReceive, close: closeReceive }] = useDisclosure(false);
+  const [cubicleOptions, setCubicleOptions] = useState<{ value: string; label: string }[]>([]);
+  const [receiveDrafts, setReceiveDrafts] = useState<
+    {
+      detailId: number;
+      label: string;
+      pending: number;
+      batchNumber: string;
+      cubicleId: string;
+      quantity: number;
+      elaborationDate: string;
+    }[]
+  >([]);
+
   // Trae las órdenes desde GET /api/purchases/orders.
   const loadOrders = useCallback(async () => {
     try {
@@ -542,6 +561,105 @@ function PurchaseOrders() {
       await loadOrders();
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'No se pudo enviar la orden.');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Actualiza una fila del formulario de recepción.
+  const updateReceiveDraft = (
+    index: number,
+    patch: Partial<{
+      batchNumber: string;
+      cubicleId: string;
+      quantity: number;
+      elaborationDate: string;
+    }>
+  ) => {
+    setReceiveDrafts((current) =>
+      current.map((draft, position) =>
+        position === index ? { ...draft, ...patch } : draft
+      )
+    );
+  };
+
+  // Abre la recepción: pide los cubículos de la tienda y prepara una fila por línea.
+  const handleOpenReceive = async () => {
+    if (!detail || working) return;
+
+    setWorking(true);
+    setError(null);
+    try {
+      const racks = await listRacks(detail.storeId);
+      const cubicles = racks.flatMap((rack) =>
+        rack.cubicles
+          .filter((cubicle) => cubicle.active)
+          .map((cubicle) => ({
+            value: String(cubicle.id),
+            label: `${rack.rackNumber} · ${cubicle.cubicleNumber}${
+              cubicle.name ? ` (${cubicle.name})` : ''
+            }`,
+          }))
+      );
+
+      if (cubicles.length === 0) {
+        setError('La tienda no tiene cubículos activos; crea una estantería antes de recibir.');
+        return;
+      }
+
+      setCubicleOptions(cubicles);
+      setReceiveDrafts(
+        detail.lines.map((line) => ({
+          detailId: line.id,
+          label: `${line.clotheName} · ${line.sku}`,
+          pending: Math.max(0, line.quantity - line.receivedQuantity),
+          batchNumber: `${detail.orderNumber}-${line.id}`,
+          cubicleId: cubicles[0].value,
+          quantity: Math.max(0, line.quantity - line.receivedQuantity),
+          elaborationDate: '',
+        }))
+      );
+      openReceive();
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'No se pudieron cargar los cubículos de la tienda.'
+      );
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Confirma la recepción: genera lotes, suma stock y cierra la orden.
+  const handleReceive = async () => {
+    if (!detail || working) return;
+
+    const lines: ReceiveOrderLinePayload[] = receiveDrafts
+      .filter((draft) => draft.quantity > 0 && draft.cubicleId)
+      .map((draft) => ({
+        purchaseOrderDetailId: draft.detailId,
+        batchNumber: draft.batchNumber.trim() || `${detail.orderNumber}-${draft.detailId}`,
+        cubicleId: Number(draft.cubicleId),
+        quantityReceived: draft.quantity,
+        elaborationDate: draft.elaborationDate || null,
+      }));
+
+    if (lines.length === 0) {
+      setError('Indica al menos una cantidad para recibir.');
+      return;
+    }
+
+    setWorking(true);
+    setError(null);
+    try {
+      setDetail(await receivePurchaseOrder(detail.id, lines));
+      closeReceive();
+      await loadOrders();
+    } catch (receiveError) {
+      setError(
+        receiveError instanceof Error ? receiveError.message : 'No se pudo recibir la orden.'
+      );
     } finally {
       setWorking(false);
     }
@@ -860,10 +978,97 @@ function PurchaseOrders() {
                     Enviar al proveedor
                   </Button>
                 )}
+
+                {detail.status === 'SENT' && (
+                  <Button
+                    leftSection={<IconCheck size={16} />}
+                    onClick={() => void handleOpenReceive()}
+                    loading={working}
+                  >
+                    Recibir mercancía
+                  </Button>
+                )}
               </Group>
             </Group>
           </Stack>
         )}
+      </Modal>
+
+      {/* Recepción de la orden: lote, cubículo y cantidad por línea */}
+      <Modal
+        opened={receiveOpened}
+        onClose={closeReceive}
+        title={`Recibir orden ${detail?.orderNumber ?? ''}`}
+        centered
+        size="lg"
+      >
+        <Stack gap="sm">
+          <Text size="xs" c="dimmed">
+            Cada línea genera un lote y suma existencias en el cubículo elegido.
+          </Text>
+
+          {receiveDrafts.map((draft, index) => (
+            <Paper key={draft.detailId} p="sm" radius="md" withBorder>
+              <Text size="sm" fw={600}>
+                {draft.label}
+              </Text>
+              <Text size="xs" c="dimmed" mb={6}>
+                Pendiente por recibir: {draft.pending}
+              </Text>
+
+              <Group grow align="flex-end">
+                <TextInput
+                  label="Lote"
+                  value={draft.batchNumber}
+                  onChange={(event) =>
+                    updateReceiveDraft(index, { batchNumber: event.currentTarget.value })
+                  }
+                />
+                <Select
+                  label="Cubículo"
+                  data={cubicleOptions}
+                  value={draft.cubicleId || null}
+                  onChange={(value) =>
+                    updateReceiveDraft(index, { cubicleId: value ?? '' })
+                  }
+                  searchable
+                  allowDeselect={false}
+                />
+              </Group>
+
+              <Group grow align="flex-end" mt="xs">
+                <NumberInput
+                  label="Cantidad recibida"
+                  min={1}
+                  max={draft.pending}
+                  value={draft.quantity}
+                  onChange={(value) =>
+                    updateReceiveDraft(index, {
+                      quantity: typeof value === 'number' ? value : Number(value) || 0,
+                    })
+                  }
+                />
+                <TextInput
+                  type="date"
+                  label="Elaboración"
+                  value={draft.elaborationDate}
+                  onChange={(event) =>
+                    updateReceiveDraft(index, { elaborationDate: event.currentTarget.value })
+                  }
+                />
+              </Group>
+            </Paper>
+          ))}
+
+          <Group justify="flex-end">
+            <Button variant="default" onClick={closeReceive}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void handleReceive()} loading={working}>
+              Recibir y actualizar stock
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
     </section>
   );

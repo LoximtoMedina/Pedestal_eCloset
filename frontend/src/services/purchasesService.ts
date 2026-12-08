@@ -218,3 +218,16 @@ export function sendPurchaseOrder(id: number) {
 export function cancelPurchaseOrder(id: number) {
   return apiPost<PurchaseOrderDetail>(`/api/purchases/orders/${id}/cancel`);
 }
+
+// Recepción de la orden: una línea por detalle, con lote y cubículo.
+export interface ReceiveOrderLinePayload {
+  purchaseOrderDetailId: number;
+  batchNumber: string;
+  cubicleId: number;
+  quantityReceived: number;
+  elaborationDate: string | null;
+}
+
+export function receivePurchaseOrder(id: number, lines: ReceiveOrderLinePayload[]) {
+  return apiPost<PurchaseOrderDetail>(`/api/purchases/orders/${id}/receive`, { lines });
+}

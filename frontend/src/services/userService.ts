@@ -198,3 +198,8 @@ export function listOrders(query: { page?: number; pageSize?: number } = {}) {
 export function getOrder(billId: number) {
   return apiGet<OrderDetail>(`/api/user/orders/${billId}`);
 }
+
+// Cancela un pedido PENDING/PAID que todavía no salió; repone el stock.
+export function cancelOrder(billId: number) {
+  return apiPost<OrderDetail>(`/api/user/orders/${billId}/cancel`);
+}

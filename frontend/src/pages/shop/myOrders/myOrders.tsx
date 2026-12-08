@@ -8,6 +8,7 @@ import {
   IconHeadset,
 } from "@tabler/icons-react";
 import {
+  cancelOrder,
   getOrder,
   listOrders,
   type OrderDetail,
@@ -115,7 +116,7 @@ const formatShortDate = (isoDate: string) => {
    TARJETA DE UN PEDIDO
 =================================== */
 
-function OrderCard({ order }: { order: OrderListItem }) {
+function OrderCard({ order, onChanged }: { order: OrderListItem; onChanged: () => void }) {
   const status = statusOf(order);
   const currentStep = STATUS_STEP[status];
 
@@ -124,6 +125,25 @@ function OrderCard({ order }: { order: OrderListItem }) {
   const [showDetail, setShowDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancel = async () => {
+    if (cancelling) return;
+    if (!window.confirm("¿Cancelar este pedido? El stock se repondrá automáticamente.")) return;
+
+    setCancelling(true);
+    setDetailError(null);
+    try {
+      await cancelOrder(order.billId);
+      onChanged();
+    } catch (caught) {
+      setDetailError(
+        caught instanceof Error ? caught.message : "No se pudo cancelar el pedido."
+      );
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const toggleDetail = async () => {
     const next = !showDetail;
@@ -178,6 +198,17 @@ function OrderCard({ order }: { order: OrderListItem }) {
         {/* etiqueta de estado y su detalle */}
         <div className="order-card__status">
           <span className={`status-pill status-pill--${status}`}>{STATUS_LABELS[status]}</span>
+
+          {status === "preparing" && (
+            <button
+              type="button"
+              className="order-card__link"
+              disabled={cancelling}
+              onClick={() => void handleCancel()}
+            >
+              {cancelling ? "Cancelando…" : "Cancelar pedido"}
+            </button>
+          )}
 
           {/* pedido en camino: línea de seguimiento con los cuatro pasos */}
           {status === "shipping" && (
@@ -468,7 +499,11 @@ function MyOrders() {
           (visibleOrders.length > 0 ? (
             <div className="my-orders-list">
               {visibleOrders.map((order) => (
-                <OrderCard key={order.billId} order={order} />
+                <OrderCard
+                  key={order.billId}
+                  order={order}
+                  onChanged={() => setReloadToken((token) => token + 1)}
+                />
               ))}
             </div>
           ) : (
