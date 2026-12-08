@@ -274,6 +274,20 @@ BEGIN
 END
 GO
 
+-- Permisos nuevos que también deben existir en bases ya creadas.
+INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
+SELECT r.Id, p.Id
+FROM dbo.Role r
+JOIN dbo.Permission p ON p.Code IN ('hr.delete', 'store.delete')
+WHERE (
+        (r.Name = 'AreaManager' AND p.Code IN ('hr.delete', 'store.delete'))
+     OR (r.Name = 'StoreSupervisor' AND p.Code = 'hr.delete')
+     OR (r.Name = 'NationalManager' AND p.Code IN ('hr.delete', 'store.delete'))
+      )
+  AND NOT EXISTS (SELECT 1 FROM dbo.RolePermission rp
+                  WHERE rp.Role_Id = r.Id AND rp.Permission_Id = p.Id);
+GO
+
 -- Account: exactamente 25 cuentas (20 de personal + 5 clientes).
 -- PasswordHash: PasswordHasher<string>. Todas usan Pedestal.2026 salvo admin (Pedestal.Admin2026).
 -- El hash no incluye el nombre de usuario (el PasswordHasher actual lo ignora), por eso
