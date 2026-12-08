@@ -21,8 +21,9 @@ El arranque es así:
 
 1. `db`: SQL Server 2022 con un volumen persistente (`mssql-data`).
 2. `db-init`: espera a que SQL Server esté listo, ejecuta
-   `backend/query/Pedestal_eCloset.sql` y luego `deploy/db/02-mejoras.sql`.
-   Este último crea el usuario de la aplicación y las tablas/vista de mejoras.
+   `backend/query/Pedestal_eCloset.sql`, luego `deploy/db/02-mejoras.sql`
+   (usuario de la aplicación, tablas y vista nuevas) y por último
+   `deploy/db/03-images.sql` (fotos de los productos de demostración).
 3. `api`: espera a que `db-init` termine, arranca el API en el puerto 8080 y
    sirve el frontend compilado desde `wwwroot`.
 

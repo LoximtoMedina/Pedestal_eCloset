@@ -42,6 +42,7 @@ services:
     volumes:
       - ./backend/query/Pedestal_eCloset.sql:/scripts/01-schema.sql:ro
       - ./deploy/db/02-mejoras.sql:/scripts/02-mejoras.sql:ro
+      - ./deploy/db/03-images.sql:/scripts/03-images.sql:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -53,6 +54,8 @@ services:
         "$$SQLCMD" -S db -U sa -P "$$SA_PASSWORD" -C -b \
           -v AppUser="$$DB_USER" AppPassword="$$DB_PASSWORD" \
           -i /scripts/02-mejoras.sql
+        echo "Aplicando imágenes de demostración..."
+        "$$SQLCMD" -S db -U sa -P "$$SA_PASSWORD" -C -b -i /scripts/03-images.sql
         echo "Base de datos lista."
     restart: "no"
 
