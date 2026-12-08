@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../../hooks/authHook';
+import { ROLE, STORE_DASHBOARD_ROLES, hasAnyRole } from '../../navigation/access';
 import Header, { type HeaderNavItem, type HeaderSubItem } from '../../components/header/header';
 import Footer from '../../components/footer/footer';
 import { type LayoutNavOutletContext } from '../../hooks/useLayoutNavItems';
@@ -16,6 +17,10 @@ function PublicLayout() {
   const navigate = useNavigate();
   const [headerItems, setHeaderItems] = useState<HeaderNavItem[]>([]);
 
+  const roles = user?.roles;
+  const isCashier = hasAnyRole(roles, [ROLE.cashier]);
+  const canOpenDashboard = hasAnyRole(roles, STORE_DASHBOARD_ROLES);
+
   const profileMenuItems: HeaderSubItem[] = [
     ...(isAuthenticated
       ? [{ key: 'user', label: 'Mi Usuario', to: '/user/profile' }]
@@ -26,9 +31,12 @@ function PublicLayout() {
     ...(hasPermission('closet.read')
       ? [{ key: 'ecloset', label: 'Mi eCloset', to: '/ecloset/try-on' }]
       : []),
-    ...(hasPermission('finance.read')
-      ? [{ key: 'dashboard', label: 'Panel de control', to: '/dashboard' }]
-      : []),
+    // El cajero entra directo al POS; los jefes ven el panel de control.
+    ...(isCashier
+      ? [{ key: 'pos', label: 'POS', to: '/pos' }]
+      : canOpenDashboard
+        ? [{ key: 'dashboard', label: 'Panel de control', to: '/dashboard' }]
+        : []),
     {
       key: 'logout',
       label: 'Cerrar sesión',

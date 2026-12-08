@@ -445,8 +445,9 @@ public sealed class AuthService
         if (roles.Contains("Admin")) return "/admin/roles";
         if (roles.Contains("NationalManager")) return "/dashboards/national";
         if (roles.Contains("AreaManager")) return "/dashboards/area";
-        if (roles.Contains("StoreSupervisor") || Pedestal.Api.Rules.ScopeFilter.StoreStaffRoles.Any(roles.Contains))
-            return "/pos";
+        if (roles.Contains("StoreSupervisor")) return "/dashboards/store";
+        // Solo el cajero opera el POS; el resto del personal aterriza en la tienda.
+        if (roles.Contains("Cashier")) return "/pos";
         return "/shop/catalog";
     }
 }

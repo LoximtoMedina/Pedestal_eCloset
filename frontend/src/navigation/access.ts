@@ -9,6 +9,10 @@ export const ROLE = {
   national: 'NationalManager',
   area: 'AreaManager',
   store: 'StoreSupervisor',
+  inventory: 'InventoryManager',
+  cashier: 'Cashier',
+  imageConsultant: 'ImageConsultant',
+  cleaner: 'Cleaner',
   staff: 'Staff',
   customer: 'Customer',
 } as const;
@@ -40,14 +44,8 @@ export const ADMIN_ROLES = [ROLE.admin, ROLE.national, ROLE.area] as const;
 // Configuración global: países, productos, roles y tablas.
 export const GLOBAL_ADMIN_ROLES = [ROLE.admin, ROLE.national] as const;
 
-// Punto de venta: personal operativo y sus superiores.
-export const POS_ROLES = [
-  ROLE.admin,
-  ROLE.national,
-  ROLE.area,
-  ROLE.store,
-  ROLE.staff,
-] as const;
+// Punto de venta: solo el cajero opera la caja (el resto del personal no entra).
+export const POS_ROLES = [ROLE.cashier] as const;
 
 // Devuelve true si alguno de los roles de la sesión está en la lista permitida.
 export function hasAnyRole(
