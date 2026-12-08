@@ -554,6 +554,38 @@ BEGIN
 END
 GO
 
+-- StoreClothe: catálogo de modelos que vende cada tienda. Sirve para comparar
+-- el catálogo registrado contra el stock real y calcular los faltantes.
+IF OBJECT_ID(N'dbo.StoreClothe', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.StoreClothe (
+        Store_Id          INT NOT NULL,                                                       -- Tienda → FK a Store.Id
+        Clothe_Id         INT NOT NULL,                                                       -- Modelo de prenda → FK a Clothe.Id
+        RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_StoreClothe_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
+        Active            BIT NOT NULL CONSTRAINT DF_StoreClothe_Active DEFAULT 1,             -- Borrado lógico: 1 = activo, 0 = inactivo
+        CONSTRAINT PK_StoreClothe PRIMARY KEY (Store_Id, Clothe_Id),
+        CONSTRAINT FK_StoreClothe_Store FOREIGN KEY (Store_Id) REFERENCES dbo.Store (Id),
+        CONSTRAINT FK_StoreClothe_Clothe FOREIGN KEY (Clothe_Id) REFERENCES dbo.Clothe (Id)
+    );
+END
+GO
+
+-- SupplierClothe: modelos que ofrece cada proveedor. La cobertura de faltantes
+-- se cuenta con los proveedores habilitados en la tienda (StoreSupplier).
+IF OBJECT_ID(N'dbo.SupplierClothe', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SupplierClothe (
+        Supplier_Id       INT NOT NULL,                                                       -- Proveedor → FK a Supplier.Id
+        Clothe_Id         INT NOT NULL,                                                       -- Modelo de prenda → FK a Clothe.Id
+        RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_SupplierClothe_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
+        Active            BIT NOT NULL CONSTRAINT DF_SupplierClothe_Active DEFAULT 1,           -- Borrado lógico: 1 = activo, 0 = inactivo
+        CONSTRAINT PK_SupplierClothe PRIMARY KEY (Supplier_Id, Clothe_Id),
+        CONSTRAINT FK_SupplierClothe_Supplier FOREIGN KEY (Supplier_Id) REFERENCES dbo.Supplier (Id),
+        CONSTRAINT FK_SupplierClothe_Clothe FOREIGN KEY (Clothe_Id) REFERENCES dbo.Clothe (Id)
+    );
+END
+GO
+
 -- Size: catálogo de tallas (SortOrder permite mostrarlas en orden XS, S, M...).
 IF OBJECT_ID(N'dbo.Size', N'U') IS NULL
 BEGIN
@@ -1613,7 +1645,24 @@ INSERT INTO #Grants (RoleName, PermissionName, ObjectName) VALUES
     (N'role_pedestal_store_supervisor', N'INSERT', N'StoreSupplier'),
     (N'role_pedestal_store_supervisor', N'UPDATE', N'StoreSupplier'),
     (N'role_pedestal_area_manager', N'INSERT', N'StoreSupplier'),
-    (N'role_pedestal_area_manager', N'UPDATE', N'StoreSupplier');
+    (N'role_pedestal_area_manager', N'UPDATE', N'StoreSupplier'),
+    (N'role_pedestal_staff', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_staff', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_store_supervisor', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_store_supervisor', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_store_supervisor', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_area_manager', N'INSERT', N'SupplierClothe'),
+    (N'role_pedestal_area_manager', N'UPDATE', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'INSERT', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'UPDATE', N'SupplierClothe');
 
 DECLARE @sql NVARCHAR(MAX) = N'';
 SELECT @sql += N'GRANT ' + PermissionName + N' ON dbo.' + QUOTENAME(ObjectName) + N' TO ' + QUOTENAME(RoleName) + N';' + NCHAR(10)
@@ -1846,21 +1895,21 @@ BEGIN
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'NationalManager'
-      AND p.Id IN (1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,31,33,34,35,38,42);
+      AND p.Id IN (1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,31,33,34,35,36,38,42);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'AreaManager'
-      AND p.Id IN (1,2,3,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,31,33,34,35,42);
+      AND p.Id IN (1,2,3,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,31,33,34,35,36,42);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'StoreSupervisor'
-      AND p.Id IN (2,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,34,38,42,43);
+      AND p.Id IN (2,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,34,38,42,43);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
@@ -2991,6 +3040,59 @@ BEGIN
 END
 GO
 
+-- ---------------------------------------------------------------
+-- 5.x Catálogos de tienda y proveedor (faltantes reales)
+-- ---------------------------------------------------------------
+-- StoreClothe: la tienda virtual vende todo el catálogo activo; las tiendas
+-- físicas arrancan con lo que tienen en cubículos y lo que han comprado.
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT s.Id, c.Id
+FROM dbo.Store s
+CROSS JOIN dbo.Clothe c
+WHERE s.Active = 1
+  AND c.Active = 1
+  AND s.StoreType = 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = s.Id AND sc.Clothe_Id = c.Id);
+GO
+
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT DISTINCT r.Store_Id, cv.Clothe_Id
+FROM dbo.ClothesInCubicle cic
+JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
+JOIN dbo.Rack r ON r.Id = cu.Rack_Id
+JOIN dbo.ClotheVariant cv ON cv.Id = cic.ClotheVariant_Id
+JOIN dbo.Store s ON s.Id = r.Store_Id AND s.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE s.StoreType <> 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = r.Store_Id AND sc.Clothe_Id = cv.Clothe_Id);
+GO
+
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT DISTINCT po.Store_Id, cv.Clothe_Id
+FROM dbo.PurchaseOrder po
+JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+JOIN dbo.ClotheVariant cv ON cv.Id = pod.ClotheVariant_Id
+JOIN dbo.Store s ON s.Id = po.Store_Id AND s.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE s.StoreType <> 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = po.Store_Id AND sc.Clothe_Id = cv.Clothe_Id);
+GO
+
+-- SupplierClothe: lo que históricamente ha surtido cada proveedor.
+INSERT INTO dbo.SupplierClothe (Supplier_Id, Clothe_Id)
+SELECT DISTINCT po.Supplier_Id, cv.Clothe_Id
+FROM dbo.PurchaseOrder po
+JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+JOIN dbo.ClotheVariant cv ON cv.Id = pod.ClotheVariant_Id
+JOIN dbo.Supplier sup ON sup.Id = po.Supplier_Id AND sup.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE NOT EXISTS (SELECT 1 FROM dbo.SupplierClothe sc
+                  WHERE sc.Supplier_Id = po.Supplier_Id AND sc.Clothe_Id = cv.Clothe_Id);
+GO
+
 GO
 
 
@@ -3443,32 +3545,37 @@ GO
 -- 7. Vistas de apoyo
 -- =============================
 
--- Faltantes de cada tienda: variantes por debajo del mínimo y cuántos de sus
--- proveedores pueden surtirlas. Si SuppliersAvailable = 0 hay que buscar otro proveedor.
+-- Faltantes de cada tienda: variantes del catálogo de la tienda por debajo del
+-- mínimo y cuántos proveedores habilitados en ella ofrecen el modelo. Si
+-- SuppliersAvailable = 0 hay que buscar otro proveedor.
 CREATE OR ALTER VIEW dbo.vw_StoreShortage AS
 WITH storeStock AS (
     SELECT r.Store_Id, cic.ClotheVariant_Id, SUM(cic.Quantity) AS Quantity
     FROM dbo.ClothesInCubicle cic
     JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
     JOIN dbo.Rack r     ON r.Id = cu.Rack_Id
+    WHERE cu.Active = 1 AND r.Active = 1
     GROUP BY r.Store_Id, cic.ClotheVariant_Id
 ),
 supplied AS (
-    SELECT DISTINCT ss.Store_Id, pod.ClotheVariant_Id, po.Supplier_Id
+    SELECT DISTINCT ss.Store_Id, scl.Clothe_Id, ss.Supplier_Id
     FROM dbo.StoreSupplier ss
-    JOIN dbo.PurchaseOrder po   ON po.Store_Id = ss.Store_Id AND po.Supplier_Id = ss.Supplier_Id AND po.Active = 1
-    JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+    JOIN dbo.Supplier s      ON s.Id = ss.Supplier_Id AND s.Active = 1
+    JOIN dbo.SupplierClothe scl ON scl.Supplier_Id = ss.Supplier_Id AND scl.Active = 1
+    WHERE ss.Active = 1
 )
 SELECT st.Id AS Store_Id, st.WorkArea_Id, cv.Id AS ClotheVariant_Id, cv.Sku,
        c.Name AS ClotheName, cv.MinStock,
        ISNULL(ss.Quantity, 0) AS Quantity,
        cv.MinStock - ISNULL(ss.Quantity, 0) AS Missing,
-       (SELECT COUNT(*) FROM supplied sp WHERE sp.Store_Id = st.Id AND sp.ClotheVariant_Id = cv.Id) AS SuppliersAvailable
+       (SELECT COUNT(*) FROM supplied sp
+        WHERE sp.Store_Id = st.Id AND sp.Clothe_Id = c.Id) AS SuppliersAvailable
 FROM dbo.Store st
-CROSS JOIN dbo.ClotheVariant cv
-JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id
+JOIN dbo.StoreClothe stc ON stc.Store_Id = st.Id AND stc.Active = 1
+JOIN dbo.Clothe c ON c.Id = stc.Clothe_Id AND c.Active = 1
+JOIN dbo.ClotheVariant cv ON cv.Clothe_Id = c.Id AND cv.Active = 1
 LEFT JOIN storeStock ss ON ss.Store_Id = st.Id AND ss.ClotheVariant_Id = cv.Id
-WHERE st.Active = 1 AND cv.Active = 1
+WHERE st.Active = 1
   AND ISNULL(ss.Quantity, 0) < cv.MinStock;
 GO
 

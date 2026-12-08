@@ -221,21 +221,21 @@ BEGIN
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'NationalManager'
-      AND p.Id IN (1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,31,33,34,35,38,42);
+      AND p.Id IN (1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,31,33,34,35,36,38,42);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'AreaManager'
-      AND p.Id IN (1,2,3,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,31,33,34,35,42);
+      AND p.Id IN (1,2,3,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,31,33,34,35,36,42);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
     FROM dbo.Role r
     CROSS JOIN dbo.Permission p
     WHERE r.Name = N'StoreSupervisor'
-      AND p.Id IN (2,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,29,30,34,38,42,43);
+      AND p.Id IN (2,6,9,10,11,13,14,15,17,18,19,21,22,23,25,26,27,28,29,30,34,38,42,43);
 
     INSERT INTO dbo.RolePermission (Role_Id, Permission_Id)
     SELECT r.Id, p.Id
@@ -1364,6 +1364,59 @@ BEGIN
     JOIN dbo.UserClothes uc ON uc.User_Id = o.User_Id
     WHERE uc.Id % 3 <> 0;
 END
+GO
+
+-- ---------------------------------------------------------------
+-- 5.x Catálogos de tienda y proveedor (faltantes reales)
+-- ---------------------------------------------------------------
+-- StoreClothe: la tienda virtual vende todo el catálogo activo; las tiendas
+-- físicas arrancan con lo que tienen en cubículos y lo que han comprado.
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT s.Id, c.Id
+FROM dbo.Store s
+CROSS JOIN dbo.Clothe c
+WHERE s.Active = 1
+  AND c.Active = 1
+  AND s.StoreType = 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = s.Id AND sc.Clothe_Id = c.Id);
+GO
+
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT DISTINCT r.Store_Id, cv.Clothe_Id
+FROM dbo.ClothesInCubicle cic
+JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
+JOIN dbo.Rack r ON r.Id = cu.Rack_Id
+JOIN dbo.ClotheVariant cv ON cv.Id = cic.ClotheVariant_Id
+JOIN dbo.Store s ON s.Id = r.Store_Id AND s.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE s.StoreType <> 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = r.Store_Id AND sc.Clothe_Id = cv.Clothe_Id);
+GO
+
+INSERT INTO dbo.StoreClothe (Store_Id, Clothe_Id)
+SELECT DISTINCT po.Store_Id, cv.Clothe_Id
+FROM dbo.PurchaseOrder po
+JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+JOIN dbo.ClotheVariant cv ON cv.Id = pod.ClotheVariant_Id
+JOIN dbo.Store s ON s.Id = po.Store_Id AND s.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE s.StoreType <> 'VIRTUAL'
+  AND NOT EXISTS (SELECT 1 FROM dbo.StoreClothe sc
+                  WHERE sc.Store_Id = po.Store_Id AND sc.Clothe_Id = cv.Clothe_Id);
+GO
+
+-- SupplierClothe: lo que históricamente ha surtido cada proveedor.
+INSERT INTO dbo.SupplierClothe (Supplier_Id, Clothe_Id)
+SELECT DISTINCT po.Supplier_Id, cv.Clothe_Id
+FROM dbo.PurchaseOrder po
+JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+JOIN dbo.ClotheVariant cv ON cv.Id = pod.ClotheVariant_Id
+JOIN dbo.Supplier sup ON sup.Id = po.Supplier_Id AND sup.Active = 1
+JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id AND c.Active = 1
+WHERE NOT EXISTS (SELECT 1 FROM dbo.SupplierClothe sc
+                  WHERE sc.Supplier_Id = po.Supplier_Id AND sc.Clothe_Id = cv.Clothe_Id);
 GO
 
 GO

@@ -484,6 +484,38 @@ BEGIN
 END
 GO
 
+-- StoreClothe: catálogo de modelos que vende cada tienda. Sirve para comparar
+-- el catálogo registrado contra el stock real y calcular los faltantes.
+IF OBJECT_ID(N'dbo.StoreClothe', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.StoreClothe (
+        Store_Id          INT NOT NULL,                                                       -- Tienda → FK a Store.Id
+        Clothe_Id         INT NOT NULL,                                                       -- Modelo de prenda → FK a Clothe.Id
+        RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_StoreClothe_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
+        Active            BIT NOT NULL CONSTRAINT DF_StoreClothe_Active DEFAULT 1,             -- Borrado lógico: 1 = activo, 0 = inactivo
+        CONSTRAINT PK_StoreClothe PRIMARY KEY (Store_Id, Clothe_Id),
+        CONSTRAINT FK_StoreClothe_Store FOREIGN KEY (Store_Id) REFERENCES dbo.Store (Id),
+        CONSTRAINT FK_StoreClothe_Clothe FOREIGN KEY (Clothe_Id) REFERENCES dbo.Clothe (Id)
+    );
+END
+GO
+
+-- SupplierClothe: modelos que ofrece cada proveedor. La cobertura de faltantes
+-- se cuenta con los proveedores habilitados en la tienda (StoreSupplier).
+IF OBJECT_ID(N'dbo.SupplierClothe', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SupplierClothe (
+        Supplier_Id       INT NOT NULL,                                                       -- Proveedor → FK a Supplier.Id
+        Clothe_Id         INT NOT NULL,                                                       -- Modelo de prenda → FK a Clothe.Id
+        RegistrationDate  DATETIME2 NOT NULL CONSTRAINT DF_SupplierClothe_RegistrationDate DEFAULT SYSUTCDATETIME(), -- Fecha de creación del registro (UTC)
+        Active            BIT NOT NULL CONSTRAINT DF_SupplierClothe_Active DEFAULT 1,           -- Borrado lógico: 1 = activo, 0 = inactivo
+        CONSTRAINT PK_SupplierClothe PRIMARY KEY (Supplier_Id, Clothe_Id),
+        CONSTRAINT FK_SupplierClothe_Supplier FOREIGN KEY (Supplier_Id) REFERENCES dbo.Supplier (Id),
+        CONSTRAINT FK_SupplierClothe_Clothe FOREIGN KEY (Clothe_Id) REFERENCES dbo.Clothe (Id)
+    );
+END
+GO
+
 -- Size: catálogo de tallas (SortOrder permite mostrarlas en orden XS, S, M...).
 IF OBJECT_ID(N'dbo.Size', N'U') IS NULL
 BEGIN

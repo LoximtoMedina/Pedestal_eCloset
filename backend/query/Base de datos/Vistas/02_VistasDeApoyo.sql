@@ -8,32 +8,37 @@
 -- 7. Vistas de apoyo
 -- =============================
 
--- Faltantes de cada tienda: variantes por debajo del mínimo y cuántos de sus
--- proveedores pueden surtirlas. Si SuppliersAvailable = 0 hay que buscar otro proveedor.
+-- Faltantes de cada tienda: variantes del catálogo de la tienda por debajo del
+-- mínimo y cuántos proveedores habilitados en ella ofrecen el modelo. Si
+-- SuppliersAvailable = 0 hay que buscar otro proveedor.
 CREATE OR ALTER VIEW dbo.vw_StoreShortage AS
 WITH storeStock AS (
     SELECT r.Store_Id, cic.ClotheVariant_Id, SUM(cic.Quantity) AS Quantity
     FROM dbo.ClothesInCubicle cic
     JOIN dbo.Cubicle cu ON cu.Id = cic.Cubicle_Id
     JOIN dbo.Rack r     ON r.Id = cu.Rack_Id
+    WHERE cu.Active = 1 AND r.Active = 1
     GROUP BY r.Store_Id, cic.ClotheVariant_Id
 ),
 supplied AS (
-    SELECT DISTINCT ss.Store_Id, pod.ClotheVariant_Id, po.Supplier_Id
+    SELECT DISTINCT ss.Store_Id, scl.Clothe_Id, ss.Supplier_Id
     FROM dbo.StoreSupplier ss
-    JOIN dbo.PurchaseOrder po   ON po.Store_Id = ss.Store_Id AND po.Supplier_Id = ss.Supplier_Id AND po.Active = 1
-    JOIN dbo.PurchaseOrderDetail pod ON pod.PurchaseOrder_Id = po.Id
+    JOIN dbo.Supplier s      ON s.Id = ss.Supplier_Id AND s.Active = 1
+    JOIN dbo.SupplierClothe scl ON scl.Supplier_Id = ss.Supplier_Id AND scl.Active = 1
+    WHERE ss.Active = 1
 )
 SELECT st.Id AS Store_Id, st.WorkArea_Id, cv.Id AS ClotheVariant_Id, cv.Sku,
        c.Name AS ClotheName, cv.MinStock,
        ISNULL(ss.Quantity, 0) AS Quantity,
        cv.MinStock - ISNULL(ss.Quantity, 0) AS Missing,
-       (SELECT COUNT(*) FROM supplied sp WHERE sp.Store_Id = st.Id AND sp.ClotheVariant_Id = cv.Id) AS SuppliersAvailable
+       (SELECT COUNT(*) FROM supplied sp
+        WHERE sp.Store_Id = st.Id AND sp.Clothe_Id = c.Id) AS SuppliersAvailable
 FROM dbo.Store st
-CROSS JOIN dbo.ClotheVariant cv
-JOIN dbo.Clothe c ON c.Id = cv.Clothe_Id
+JOIN dbo.StoreClothe stc ON stc.Store_Id = st.Id AND stc.Active = 1
+JOIN dbo.Clothe c ON c.Id = stc.Clothe_Id AND c.Active = 1
+JOIN dbo.ClotheVariant cv ON cv.Clothe_Id = c.Id AND cv.Active = 1
 LEFT JOIN storeStock ss ON ss.Store_Id = st.Id AND ss.ClotheVariant_Id = cv.Id
-WHERE st.Active = 1 AND cv.Active = 1
+WHERE st.Active = 1
   AND ISNULL(ss.Quantity, 0) < cv.MinStock;
 GO
 

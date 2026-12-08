@@ -19,8 +19,9 @@ Internet / proxy HTTPS
 ```
 
 - `db`: volumen `mssql-data` para que los datos sobrevivan a los reinicios.
-- `db-init`: ejecuta el esquema base, las migraciones de `deploy/db/` y crea el
-  usuario de la aplicación. Es idempotente.
+- `db-init`: ejecuta el script único (`backend/query/Pedestal_eCloset.sql`), luego
+  `deploy/db/02-mejoras.sql` (usuario de la aplicación y permisos) y
+  `deploy/db/03-images.sql` (fotos). Es idempotente.
 - `api`: usa el usuario `DB_USER`, no `sa`.
 
 ## 2. Requisitos
@@ -205,8 +206,9 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-`db-init` vuelve a ejecutarse y aplica las migraciones de `deploy/db/`. Si una
-migración no es idempotente, haz un backup antes.
+`db-init` vuelve a ejecutarse: aplica el script único (idempotente), el usuario
+de la aplicación y las imágenes. Si cambias el esquema, edita los archivos de
+`backend/query/Base de datos/`, regenera el script único y reconstruye la imagen:
 
 ## 8. Copias de seguridad
 

@@ -251,7 +251,24 @@ INSERT INTO #Grants (RoleName, PermissionName, ObjectName) VALUES
     (N'role_pedestal_store_supervisor', N'INSERT', N'StoreSupplier'),
     (N'role_pedestal_store_supervisor', N'UPDATE', N'StoreSupplier'),
     (N'role_pedestal_area_manager', N'INSERT', N'StoreSupplier'),
-    (N'role_pedestal_area_manager', N'UPDATE', N'StoreSupplier');
+    (N'role_pedestal_area_manager', N'UPDATE', N'StoreSupplier'),
+    (N'role_pedestal_staff', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_staff', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_store_supervisor', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_store_supervisor', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_store_supervisor', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'SELECT', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'INSERT', N'StoreClothe'),
+    (N'role_pedestal_national_manager', N'UPDATE', N'StoreClothe'),
+    (N'role_pedestal_area_manager', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_area_manager', N'INSERT', N'SupplierClothe'),
+    (N'role_pedestal_area_manager', N'UPDATE', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'SELECT', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'INSERT', N'SupplierClothe'),
+    (N'role_pedestal_national_manager', N'UPDATE', N'SupplierClothe');
 
 DECLARE @sql NVARCHAR(MAX) = N'';
 SELECT @sql += N'GRANT ' + PermissionName + N' ON dbo.' + QUOTENAME(ObjectName) + N' TO ' + QUOTENAME(RoleName) + N';' + NCHAR(10)
