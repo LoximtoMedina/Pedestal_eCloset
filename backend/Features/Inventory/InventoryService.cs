@@ -507,33 +507,68 @@ public sealed class InventoryService
             })
             .ToListAsync(ct);
 
+        // Variantes del catálogo de la tienda, aunque todavía no tengan stock.
+        var catalogClotheIds = await _db.StoreClothes.AsNoTracking()
+            .Where(link => link.StoreId == resolvedStoreId.Value && link.Active)
+            .Select(link => link.ClotheId)
+            .ToListAsync(ct);
+
+        var catalogVariants = catalogClotheIds.Count == 0
+            ? []
+            : await _db.ClotheVariants.AsNoTracking()
+                .Where(variant => variant.Active && catalogClotheIds.Contains(variant.ClotheId))
+                .Select(variant => new
+                {
+                    variant.Id,
+                    variant.Sku,
+                    ClotheName = variant.Clothe.Name,
+                    SizeName = variant.Size.Name,
+                    ColorName = variant.Color.Name,
+                    variant.MinStock
+                })
+                .ToListAsync(ct);
+
         var search = query.NormalizedSearch;
         if (search is not null)
         {
             rows = rows.Where(row =>
                 row.Sku.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 row.ClotheName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            catalogVariants = catalogVariants.Where(variant =>
+                variant.Sku.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                variant.ClotheName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        // Una fila por variante: total y ubicaciones donde hay unidades.
-        var allItems = rows
+        // Una fila por variante: las que tienen stock y las del catálogo todavía sin stock.
+        var byVariant = rows
             .GroupBy(row => row.ClotheVariantId)
-            .Select(group =>
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        var variantIds = byVariant.Keys
+            .Union(catalogVariants.Select(variant => variant.Id))
+            .ToList();
+
+        var allItems = variantIds
+            .Select(id =>
             {
-                var first = group.First();
-                var total = group.Sum(row => row.Quantity);
+                byVariant.TryGetValue(id, out var group);
+                var first = group?.FirstOrDefault();
+                var catalog = catalogVariants.FirstOrDefault(variant => variant.Id == id);
+                var total = group?.Sum(row => row.Quantity) ?? 0;
+                var minStock = first?.MinStock ?? catalog?.MinStock ?? 0;
 
                 return new StockItemDto
                 {
-                    ClotheVariantId = first.ClotheVariantId,
-                    Sku = first.Sku,
-                    ClotheName = first.ClotheName,
-                    SizeName = first.SizeName,
-                    ColorName = first.ColorName,
+                    ClotheVariantId = id,
+                    Sku = first?.Sku ?? catalog?.Sku ?? string.Empty,
+                    ClotheName = first?.ClotheName ?? catalog?.ClotheName ?? string.Empty,
+                    SizeName = first?.SizeName ?? catalog?.SizeName ?? string.Empty,
+                    ColorName = first?.ColorName ?? catalog?.ColorName ?? string.Empty,
                     TotalQuantity = total,
-                    MinStock = first.MinStock,
-                    LowStock = total <= first.MinStock,
-                    Locations = group
+                    MinStock = minStock,
+                    LowStock = total <= minStock,
+                    Locations = group?
                         .Where(row => row.Quantity > 0)
                         .Select(row => new StockLocationDto
                         {
@@ -542,7 +577,7 @@ public sealed class InventoryService
                             RackNumber = row.RackNumber,
                             Quantity = row.Quantity
                         })
-                        .ToList()
+                        .ToList() ?? []
                 };
             })
             .OrderBy(item => item.ClotheName)

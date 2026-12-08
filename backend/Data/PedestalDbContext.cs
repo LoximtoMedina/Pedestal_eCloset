@@ -108,7 +108,9 @@ public partial class PedestalDbContext : DbContext
 
     public virtual DbSet<Supplier> Suppliers { get; set; }
 
-    public virtual DbSet<StoreSupplier> StoreSuppliers { get; set; }    public virtual DbSet<Taxis> Taxes { get; set; }
+    public virtual DbSet<StoreSupplier> StoreSuppliers { get; set; }
+
+    public virtual DbSet<StoreClothe> StoreClothes { get; set; }    public virtual DbSet<Taxis> Taxes { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
 
@@ -1235,6 +1237,27 @@ public partial class PedestalDbContext : DbContext
                 .HasForeignKey(d => d.WorkAreaId)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_Store_WorkArea");
+        });
+
+        modelBuilder.Entity<StoreClothe>(entity =>
+        {
+            entity.HasKey(e => new { e.StoreId, e.ClotheId });
+
+            entity.ToTable("StoreClothe");
+
+            entity.Property(e => e.StoreId).HasColumnName("Store_Id");
+            entity.Property(e => e.ClotheId).HasColumnName("Clothe_Id");
+            entity.Property(e => e.Active).HasDefaultValue(true, "DF_StoreClothe_Active");
+            entity.Property(e => e.RegistrationDate)
+                .HasDefaultValueSql("(sysutcdatetime())", "DF_StoreClothe_RegistrationDate");
+
+            entity.HasOne(d => d.Clothe).WithMany()
+                .HasForeignKey(d => d.ClotheId)
+                .HasConstraintName("FK_StoreClothe_Clothe");
+
+            entity.HasOne(d => d.Store).WithMany()
+                .HasForeignKey(d => d.StoreId)
+                .HasConstraintName("FK_StoreClothe_Store");
         });
 
         modelBuilder.Entity<StoreSupplier>(entity =>
