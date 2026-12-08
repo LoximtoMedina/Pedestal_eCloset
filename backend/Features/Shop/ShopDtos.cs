@@ -14,6 +14,9 @@ public sealed class CatalogFilterDto
     public decimal? MaxPrice { get; set; }
     public string? Search { get; set; }
 
+    /// <summary>popular | newest | price-asc | price-desc | name-asc | name-desc.</summary>
+    public string? Sort { get; set; }
+
     /// <summary>Tipos de prenda separados por coma (filtro múltiple del catálogo).</summary>
     public string? ClotheTypeIds { get; set; }
 

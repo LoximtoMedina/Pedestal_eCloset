@@ -112,9 +112,9 @@ function Legal() {
             <section className="legal-section" id="pedidos">
               <h2>3. Precios, pedidos y pagos</h2>
               <p>
-                Los precios se muestran en lempiras (L) e incluyen los impuestos aplicables. El
-                precio final de un pedido se calcula al confirmarlo y puede variar si cambian las
-                existencias, los descuentos, el cupón aplicado o el costo de envío.
+                Los precios se muestran en lempiras (L) y <strong>no incluyen el ISV</strong>. El
+                impuesto y el envío se agregan en el resumen del checkout; el precio final puede
+                variar si cambian las existencias, los descuentos o el cupón aplicado.
               </p>
               <ul>
                 <li>
@@ -137,9 +137,9 @@ function Legal() {
               <h2>4. Envíos y entregas</h2>
               <p>
                 Entregamos en todo Honduras. El tiempo estimado es de <strong>2 a 5 días hábiles</strong>{' '}
-                a partir de la confirmación del pago. El costo de envío se muestra en el resumen del
-                pedido antes de confirmar y puede ser gratuito cuando el pedido cumpla las
-                condiciones vigentes.
+                a partir de la confirmación del pago. En esta versión el envío en línea es{' '}
+                <strong>gratuito</strong>; cuando se habilite el cálculo por zona, el costo se
+                mostrará en el resumen antes de confirmar.
               </p>
               <p>
                 La dirección de envío es responsabilidad del cliente: si los datos están incompletos

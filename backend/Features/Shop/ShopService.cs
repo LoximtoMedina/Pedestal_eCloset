@@ -111,11 +111,14 @@ public sealed class ShopService
         if (brands.Length > 0)
             clothes = clothes.Where(c => c.Brand != null && brands.Contains(c.Brand.ToLower()));
 
+        // El precio que ve el cliente es el menor de sus variantes activas.
         if (filter.MinPrice.HasValue)
-            clothes = clothes.Where(c => c.BasePrice >= filter.MinPrice.Value);
+            clothes = clothes.Where(c =>
+                c.ClotheVariants.Where(v => v.Active).Min(v => v.PriceOverride ?? c.BasePrice) >= filter.MinPrice.Value);
 
         if (filter.MaxPrice.HasValue)
-            clothes = clothes.Where(c => c.BasePrice <= filter.MaxPrice.Value);
+            clothes = clothes.Where(c =>
+                c.ClotheVariants.Where(v => v.Active).Min(v => v.PriceOverride ?? c.BasePrice) <= filter.MaxPrice.Value);
 
         // Talla y color se combinan en la misma variante cuando ambos están activos.
         var filterSizes = sizeIds.Length > 0;
@@ -137,8 +140,21 @@ public sealed class ShopService
 
         var total = await clothes.CountAsync(ct);
 
-        var pageClothes = await clothes
-            .OrderBy(c => c.Id)
+        // El orden se resuelve en SQL para que "Cargar más" mantenga el orden global.
+        var sort = (filter.Sort ?? "popular").Trim().ToLowerInvariant();
+        var ordered = sort switch
+        {
+            "newest" => clothes.OrderByDescending(c => c.Id),
+            "price-asc" => clothes.OrderBy(c =>
+                c.ClotheVariants.Where(v => v.Active).Min(v => v.PriceOverride ?? c.BasePrice)),
+            "price-desc" => clothes.OrderByDescending(c =>
+                c.ClotheVariants.Where(v => v.Active).Min(v => v.PriceOverride ?? c.BasePrice)),
+            "name-asc" => clothes.OrderBy(c => c.Name),
+            "name-desc" => clothes.OrderByDescending(c => c.Name),
+            _ => clothes.OrderBy(c => c.Id)
+        };
+
+        var pageClothes = await ordered
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
@@ -371,11 +387,15 @@ public sealed class ShopService
             .Select(c => new CatalogColorDto { Id = c.Id, Name = c.Name, HexCode = c.HexCode })
             .ToListAsync(ct);
 
-        var prices = await _db.Clothes
+        var prices = await _db.ClotheVariants
             .AsNoTracking()
-            .Where(c => c.Active)
-            .GroupBy(c => 1)
-            .Select(g => new { Min = g.Min(c => c.BasePrice), Max = g.Max(c => c.BasePrice) })
+            .Where(v => v.Active && v.Clothe.Active)
+            .GroupBy(v => 1)
+            .Select(g => new
+            {
+                Min = g.Min(v => v.PriceOverride ?? v.Clothe.BasePrice),
+                Max = g.Max(v => v.PriceOverride ?? v.Clothe.BasePrice)
+            })
             .FirstOrDefaultAsync(ct);
 
         return ServiceResult<CatalogFiltersDto>.Ok(new CatalogFiltersDto

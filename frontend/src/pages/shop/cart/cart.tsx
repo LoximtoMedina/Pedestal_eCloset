@@ -203,10 +203,10 @@ function Cart() {
             </div>
 
             <div className="summary-total">
-              <span className="summary-total__label">Total</span>
+              <span className="summary-total__label">Total sin impuestos</span>
               <span className="summary-total__amount">{formatPrice(subtotal)}</span>
             </div>
-            <p className="summary-tax">Impuestos incluidos</p>
+            <p className="summary-tax">El ISV y el envío se calculan en el checkout.</p>
 
             <button
               type="button"

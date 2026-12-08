@@ -13,6 +13,7 @@ export interface CatalogQuery {
   minPrice?: number;
   maxPrice?: number;
   search?: string;
+  sort?: string;
   page?: number;
   pageSize?: number;
 }
@@ -88,6 +89,7 @@ export function getCatalog(query: CatalogQuery = {}) {
       minPrice: query.minPrice,
       maxPrice: query.maxPrice,
       search: query.search,
+      sort: query.sort,
       page: query.page,
       pageSize: query.pageSize,
     })}`

@@ -156,6 +156,7 @@ function Catalog() {
       colorIds: colorIds.length ? colorIds.join(",") : undefined,
       minPrice: priceRange[0],
       maxPrice: priceRange[1],
+      sort: sortOrder,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -176,7 +177,7 @@ function Catalog() {
     return () => {
       cancelled = true;
     };
-  }, [categoryIds, brands, sizeIds, colorIds, priceRange, page, reloadToken]);
+  }, [categoryIds, brands, sizeIds, colorIds, priceRange, sortOrder, page, reloadToken]);
 
   // vuelve a la primera página y vacía la lista acumulada
   const resetList = () => {
@@ -223,6 +224,12 @@ function Catalog() {
     resetList();
   };
 
+  // el orden se resuelve en el backend para que “Cargar más” siga ordenado
+  const changeSort = (next: SortOrder) => {
+    setSortOrder(next);
+    resetList();
+  };
+
   // hay una petición en curso mientras no llegue la página pedida
   const loadingList = loadedPage < page;
 
@@ -249,17 +256,8 @@ function Catalog() {
   };
 
 
-  // productos de la página ya ordenados (el backend no recibe el orden)
-  const visibleProducts = useMemo(() => {
-    const products = items.map(toCardProduct);
-
-    if (sortOrder === "price-asc") return [...products].sort((a, b) => a.price - b.price);
-    if (sortOrder === "price-desc") return [...products].sort((a, b) => b.price - a.price);
-    if (sortOrder === "newest") return [...products].sort((a, b) => b.id - a.id);
-    if (sortOrder === "name-asc") return [...products].sort((a, b) => a.name.localeCompare(b.name));
-    if (sortOrder === "name-desc") return [...products].sort((a, b) => b.name.localeCompare(a.name));
-    return products;
-  }, [items, sortOrder]);
+  // productos de la página ya vienen ordenados desde el backend
+  const visibleProducts = useMemo(() => items.map(toCardProduct), [items]);
 
   // mientras carga se muestra el esqueleto
   if (isLoading) {
@@ -493,7 +491,7 @@ function Catalog() {
                   <select
                     id="orden"
                     value={sortOrder}
-                    onChange={(event) => setSortOrder(event.target.value as SortOrder)}
+                    onChange={(event) => changeSort(event.target.value as SortOrder)}
                   >
                     <option value="popular">Más populares</option>
                     <option value="newest">Más nuevos</option>

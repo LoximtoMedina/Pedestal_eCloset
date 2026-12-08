@@ -58,8 +58,8 @@ const BENEFITS = [
   },
   {
     Icon: IconCreditCard,
-    title: "Múltiples métodos de pago",
-    text: "Tarjeta, transferencia o contra entrega.",
+    title: "Pago en línea seguro",
+    text: "Tarjeta de crédito o débito guardada en tu perfil.",
   },
 ];
 
