@@ -29,9 +29,26 @@ using Pedestal.Api.Rules;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- Base de datos (EF Core / User Secrets) ---
+// --- Base de datos (EF Core) ---
+// En un contenedor/servidor se usa la base externa; en local, la conexión de siempre.
+var runningInServer =
+    string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(Environment.GetEnvironmentVariable("RUNNING_IN_SERVER"), "true", StringComparison.OrdinalIgnoreCase);
+
+var serverConnection = builder.Configuration.GetConnectionString("ServerConnection");
+var connectionString = runningInServer && !string.IsNullOrWhiteSpace(serverConnection)
+    ? serverConnection
+    : builder.Configuration.GetConnectionString("DefaultConnection");
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(runningInServer
+        ? "Falta ConnectionStrings:ServerConnection (o DefaultConnection) para el servidor."
+        : "Falta ConnectionStrings:DefaultConnection.");
+}
+
 builder.Services.AddDbContext<PedestalDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseSqlServer(connectionString));
 
 // --- CORS: orígenes permitidos desde configuración (Cors:AllowedOrigins) ---
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
@@ -175,6 +192,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+app.Logger.LogInformation(
+    "Pedestal: usando la base de datos {DatabaseMode}.",
+    runningInServer ? "del servidor" : "local");
 
 // Detrás de un proxy (Docker/Nginx) se respeta el esquema y la IP originales.
 // En este despliegue el proxy es la propia red de Docker, por eso se confía en ella.
