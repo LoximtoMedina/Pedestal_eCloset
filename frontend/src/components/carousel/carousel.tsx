@@ -63,6 +63,17 @@ function carousel({ offers = [] }: { offers?: ShopOffer[] }) {
   const viewport = useViewportType();
   const isMobile = viewport === 'mobile';
 
+  // Si la consulta falla o no hay descuentos vigentes, se avisa en vez de dejar el hueco.
+  if (offers.length === 0) {
+    return (
+      <section className={`pedestalCarouselSection pedestalCarouselSection--${viewport}`}>
+        <Text size="sm" c="dimmed" ta="center" py="xl">
+          No hay ofertas vigentes por ahora. Vuelve pronto para ver las prendas en descuento.
+        </Text>
+      </section>
+    );
+  }
+
   return (
     <section className={`pedestalCarouselSection pedestalCarouselSection--${viewport}`}>
       <Carousel
