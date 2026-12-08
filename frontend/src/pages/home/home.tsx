@@ -90,9 +90,14 @@ function Home() {
   });
 
   const handleContactSubmit = (values: ContactFormValues) => {
+    // No hay endpoint de mensajes: se abre el cliente de correo del usuario.
+    const subject = encodeURIComponent(values.subject.trim() || 'Contacto desde el sitio');
+    const body = encodeURIComponent(
+      `${values.message}\n\n— ${values.name}\n${values.email}`
+    );
+    window.location.href = `mailto:contacto@pedestal.hn?subject=${subject}&body=${body}`;
     setSentMessage(true);
     contactForm.reset();
-    void values;
   };
 
   return (
@@ -271,7 +276,8 @@ function Home() {
 
             {sentMessage && (
               <Text size="sm" className="pedestalContactSuccess">
-                ¡Mensaje enviado! Gracias por comunicarte con nosotros.
+                Se abrió tu cliente de correo con el mensaje. Si no se abrió, escríbenos a
+                contacto@pedestal.hn.
               </Text>
             )}
 
