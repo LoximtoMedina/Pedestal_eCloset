@@ -515,9 +515,18 @@ function PosTerminal() {
               } · stock ${product.availableStock}`}
               disabled={product.availableStock < 1}
             >
-              <span className="pedestalPosProductImg">
-                {product.clotheName.slice(0, 2).toUpperCase()}
-              </span>
+              {product.imageUrl ? (
+                <img
+                  className="pedestalPosProductImg"
+                  src={product.imageUrl}
+                  alt={product.clotheName}
+                  loading="lazy"
+                />
+              ) : (
+                <span className="pedestalPosProductImg">
+                  {product.clotheName.slice(0, 2).toUpperCase()}
+                </span>
+              )}
               <span className="pedestalPosProductPriceTag">{formatPrice(product.unitPrice)}</span>
             </button>
           ))

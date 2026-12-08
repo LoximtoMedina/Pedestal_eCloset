@@ -66,6 +66,7 @@ public sealed class PosProductDto
     public string? ColorName { get; set; }
     public decimal UnitPrice { get; set; }
     public int AvailableStock { get; set; }
+    public string? ImageUrl { get; set; }
 }
 
 public sealed class CustomerSearchResultDto

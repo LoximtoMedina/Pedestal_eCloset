@@ -64,6 +64,7 @@ export interface PosProduct {
   colorName: string | null;
   unitPrice: number;
   availableStock: number;
+  imageUrl: string | null;
 }
 
 // Cliente encontrado por documento, nombre o correo (CustomerSearchResultDto).

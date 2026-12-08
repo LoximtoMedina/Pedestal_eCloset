@@ -254,7 +254,8 @@ public sealed class PosService
                 SizeName = v.Size?.Name,
                 ColorName = v.Color?.Name,
                 UnitPrice = v.PriceOverride ?? v.Clothe.BasePrice,
-                AvailableStock = stockByVariant.TryGetValue(v.Id, out var qty) ? qty : 0
+                AvailableStock = stockByVariant.TryGetValue(v.Id, out var qty) ? qty : 0,
+                ImageUrl = v.Clothe.ImageFileId
             })
             .ToList();
 
