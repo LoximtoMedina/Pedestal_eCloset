@@ -7,6 +7,7 @@ import {
   Alert,
   Badge,
   Button,
+  FileButton,
   Group,
   Modal,
   NumberInput,
@@ -31,6 +32,7 @@ import {
 import { useLayoutNavItems } from '../../../hooks/useLayoutNavItems';
 import { useDashboardNavSections } from '../../../navigation/dashboardNavigation';
 import PageSkeleton from '../../../components/pageSkeleton/pageSkeleton';
+import { uploadImage } from '../../../services/mediaService';
 import {
   createProduct,
   createVariant,
@@ -115,6 +117,7 @@ function Products() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [search, setSearch] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const [draft, setDraft] = useState<ProductDraft>(emptyProduct);
@@ -169,6 +172,24 @@ function Products() {
       openForm();
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el producto.');
+    }
+  };
+
+  // Sube la foto elegida a Cloudinary y guarda su URL en la prenda.
+  const handleImageFile = async (file: File | null) => {
+    if (!file || uploadingImage) return;
+
+    setUploadingImage(true);
+    setError(null);
+    try {
+      const uploaded = await uploadImage(file);
+      setDraft((current) => ({ ...current, imageFileId: uploaded.url }));
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error ? uploadError.message : 'No se pudo subir la imagen.'
+      );
+    } finally {
+      setUploadingImage(false);
     }
   };
 
@@ -461,15 +482,32 @@ function Products() {
                 }))
               }
             />
-            <TextInput
-              label="Imagen"
-              placeholder="Id del archivo en Cloudinary"
-              value={draft.imageFileId}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, imageFileId: event.currentTarget.value }))
-              }
-            />
+            <FileButton onChange={(file) => void handleImageFile(file)} accept="image/*">
+              {(props) => (
+                <Button {...props} variant="light" loading={uploadingImage}>
+                  Subir imagen
+                </Button>
+              )}
+            </FileButton>
           </Group>
+
+          {draft.imageFileId && (
+            <Group gap="sm" align="center">
+              <img
+                src={draft.imageFileId}
+                alt="Vista previa de la prenda"
+                style={{ width: 72, height: 90, objectFit: 'cover', borderRadius: 8 }}
+              />
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                color="red"
+                onClick={() => setDraft((current) => ({ ...current, imageFileId: '' }))}
+              >
+                Quitar imagen
+              </Button>
+            </Group>
+          )}
           <TextInput
             label="Descripción"
             placeholder="Detalle de la prenda"
