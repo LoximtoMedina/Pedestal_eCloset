@@ -277,3 +277,46 @@ EXEC sys.sp_executesql @sql;
 DROP TABLE #Grants;
 GO
 
+-- Login de la aplicación que usa la cadena de conexión del servidor.
+USE master;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.sql_logins WHERE name = N'pedestal_app')
+BEGIN
+    CREATE LOGIN [pedestal_app] WITH PASSWORD = N'PedestalSa2026', CHECK_POLICY = OFF;
+END
+ELSE
+BEGIN
+    ALTER LOGIN [pedestal_app] WITH PASSWORD = N'PedestalSa2026';
+END
+GO
+
+USE Pedestal_eCloset;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'pedestal_app')
+BEGIN
+    CREATE USER [pedestal_app] FOR LOGIN [pedestal_app];
+END
+GO
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.database_role_members rm
+    JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+    JOIN sys.database_principals u ON u.principal_id = rm.member_principal_id
+    WHERE r.name = N'db_datareader' AND u.name = N'pedestal_app')
+BEGIN
+    ALTER ROLE db_datareader ADD MEMBER [pedestal_app];
+END
+GO
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.database_role_members rm
+    JOIN sys.database_principals r ON r.principal_id = rm.role_principal_id
+    JOIN sys.database_principals u ON u.principal_id = rm.member_principal_id
+    WHERE r.name = N'db_datawriter' AND u.name = N'pedestal_app')
+BEGIN
+    ALTER ROLE db_datawriter ADD MEMBER [pedestal_app];
+END
+GO
+GRANT EXECUTE TO [pedestal_app];
+GO
+
